@@ -1,0 +1,288 @@
+#include "GridView.h"
+#include "engine/Launch.h"
+#include "ui/Theme.h"
+
+//==============================================================================
+class GridView::TrackHeader : public juce::Component
+{
+public:
+    explicit TrackHeader (te::AudioTrack& t) : track (t)
+    {
+        addAndMakeVisible (stopButton);
+        stopButton.setButtonText (juce::String::charToString (0x25A0));   // filled square
+        stopButton.setTooltip ("Stop this track");
+        stopButton.onClick = [this] { launch::stopTrack (track); };
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().reduced (1);
+        g.setColour (theme::panel);
+        g.fillRect (r);
+
+        g.setColour (track.getColour().isTransparent() ? theme::textDim : track.getColour());
+        g.fillRect (r.removeFromTop (3));
+
+        g.setColour (theme::text);
+        g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+        g.drawFittedText (track.getName(), r.reduced (6, 2).withTrimmedRight (26), juce::Justification::centredLeft, 1);
+    }
+
+    void resized() override
+    {
+        stopButton.setBounds (getLocalBounds().reduced (4).removeFromRight (22).withSizeKeepingCentre (22, 22));
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu())
+            return;
+
+        juce::PopupMenu m;
+        auto safe = te::SafeSelectable<te::AudioTrack> (track);
+
+        m.addItem ("Rename...", [safe]
+        {
+            if (safe == nullptr)
+                return;
+
+            auto* w = new juce::AlertWindow ("Rename track", {}, juce::MessageBoxIconType::NoIcon);
+            w->addTextEditor ("name", safe->getName(), "Name");
+            w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+            w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
+            {
+                if (r == 1 && safe != nullptr)
+                    safe->setName (w->getTextEditorContents ("name"));
+            }), true);
+        });
+
+        m.addItem ("Delete track", [safe]
+        {
+            if (safe != nullptr)
+                safe->edit.deleteTrack (safe.get());
+        });
+
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+    }
+
+private:
+    te::AudioTrack& track;
+    juce::TextButton stopButton;
+};
+
+//==============================================================================
+class GridView::SceneButton : public juce::Component
+{
+public:
+    explicit SceneButton (te::Scene& s) : scene (s)
+    {
+        setRepaintsOnMouseActivity (true);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (1.5f);
+        g.setColour (isMouseOver() ? theme::panelLight : theme::panel);
+        g.fillRoundedRectangle (r, 4.0f);
+
+        auto play = r.removeFromLeft (r.getHeight()).reduced (12.0f);
+        juce::Path tri;
+        tri.addTriangle (play.getX(), play.getY(), play.getRight(), play.getCentreY(), play.getX(), play.getBottom());
+        g.setColour (scene.colour.get().isTransparent() ? theme::text : scene.colour.get());
+        g.fillPath (tri);
+
+        g.setColour (theme::text);
+        g.setFont (12.5f);
+        auto name = scene.name.get().isNotEmpty() ? scene.name.get()
+                                                  : "Scene " + juce::String (scene.getIndex() + 1);
+        g.drawFittedText (name, r.toNearestInt().reduced (2), juce::Justification::centredLeft, 1);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (! e.mods.isPopupMenu())
+        {
+            launch::launchScene (scene);
+            return;
+        }
+
+        juce::PopupMenu m;
+        auto safe = te::SafeSelectable<te::Scene> (scene);
+
+        m.addItem ("Rename...", [safe]
+        {
+            if (safe == nullptr)
+                return;
+
+            auto* w = new juce::AlertWindow ("Rename scene", {}, juce::MessageBoxIconType::NoIcon);
+            w->addTextEditor ("name", safe->name.get(), "Name");
+            w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
+            w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+            w->enterModalState (true, juce::ModalCallbackFunction::create ([safe, w] (int r)
+            {
+                if (r == 1 && safe != nullptr)
+                    safe->name = w->getTextEditorContents ("name");
+            }), true);
+        });
+
+        m.addItem ("Delete scene", [safe]
+        {
+            if (safe != nullptr)
+                safe->sceneList.deleteScene (*safe);
+        });
+
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+    }
+
+private:
+    te::Scene& scene;
+};
+
+//==============================================================================
+GridView::GridView (te::Edit& e)
+    : edit (e)
+{
+    addAndMakeVisible (stopAllButton);
+    stopAllButton.setTooltip ("Stop all cells");
+    stopAllButton.onClick = [this] { launch::stopAllClips (edit); };
+
+    addAndMakeVisible (addSceneButton);
+    addSceneButton.onClick = [this]
+    {
+        auto& scenes = edit.getSceneList();
+        scenes.ensureNumberOfScenes (scenes.getScenes().size() + 1);
+    };
+
+    addAndMakeVisible (addTrackButton);
+    addTrackButton.onClick = [this]
+    {
+        const int n = te::getAudioTracks (edit).size();
+        edit.ensureNumberOfAudioTracks (n + 1);
+
+        if (auto t = te::getAudioTracks (edit).getLast())
+        {
+            t->setName ("Track " + juce::String (n + 1));
+            t->setColour (theme::trackColour (n));
+        }
+    };
+
+    edit.state.addListener (this);
+    rebuild();
+}
+
+GridView::~GridView()
+{
+    edit.state.removeListener (this);
+}
+
+bool GridView::isStructural (const juce::ValueTree& v)
+{
+    return v.hasType (te::IDs::TRACK) || v.hasType (te::IDs::SCENE)
+        || v.hasType (te::IDs::CLIPSLOT) || v.hasType (te::IDs::SCENES);
+}
+
+void GridView::valueTreeChildAdded (juce::ValueTree&, juce::ValueTree& child)
+{
+    if (isStructural (child))
+        triggerAsyncUpdate();
+}
+
+void GridView::valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree& child, int)
+{
+    if (isStructural (child))
+        triggerAsyncUpdate();
+}
+
+void GridView::valueTreeChildOrderChanged (juce::ValueTree& parent, int, int)
+{
+    if (parent.hasType (te::IDs::EDIT) || parent.hasType (te::IDs::SCENES))
+        triggerAsyncUpdate();
+}
+
+void GridView::valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id)
+{
+    if ((v.hasType (te::IDs::TRACK) || v.hasType (te::IDs::SCENE))
+         && (id == te::IDs::name || id == te::IDs::colour))
+        repaint();
+}
+
+void GridView::handleAsyncUpdate()
+{
+    rebuild();
+}
+
+void GridView::rebuild()
+{
+    trackHeaders.clear();
+    sceneButtons.clear();
+    cells.clear();
+
+    auto tracks = te::getAudioTracks (edit);
+    auto scenes = edit.getSceneList().getScenes();
+
+    numTracks = tracks.size();
+    numScenes = scenes.size();
+
+    // Every track needs a slot for every scene; the engine's scene list
+    // normally keeps this in step, but a loaded song might be short.
+    for (auto t : tracks)
+        t->getClipSlotList().ensureNumberOfSlots (numScenes);
+
+    for (auto t : tracks)
+        addAndMakeVisible (trackHeaders.add (new TrackHeader (*t)));
+
+    for (auto s : scenes)
+        addAndMakeVisible (sceneButtons.add (new SceneButton (*s)));
+
+    for (auto t : tracks)
+    {
+        auto slots = t->getClipSlotList().getClipSlots();
+
+        for (int row = 0; row < numScenes; ++row)
+            if (auto slot = slots[row])
+                addAndMakeVisible (cells.add (new CellComponent (*slot)));
+    }
+
+    setSize (getPreferredBounds().getWidth(), getPreferredBounds().getHeight());
+    resized();
+    repaint();
+}
+
+juce::Rectangle<int> GridView::getPreferredBounds() const
+{
+    return { 0, 0,
+             theme::sceneWidth + (numTracks + 1) * theme::cellWidth,
+             theme::headerHeight + (numScenes + 1) * theme::cellHeight };
+}
+
+void GridView::resized()
+{
+    stopAllButton.setBounds (juce::Rectangle<int> (0, 0, theme::sceneWidth, theme::headerHeight).reduced (6, 7));
+
+    for (int col = 0; col < trackHeaders.size(); ++col)
+        trackHeaders[col]->setBounds (theme::sceneWidth + col * theme::cellWidth, 0, theme::cellWidth, theme::headerHeight);
+
+    addTrackButton.setBounds (juce::Rectangle<int> (theme::sceneWidth + numTracks * theme::cellWidth, 0,
+                                                    theme::cellWidth, theme::headerHeight).reduced (10, 7));
+
+    for (int row = 0; row < sceneButtons.size(); ++row)
+        sceneButtons[row]->setBounds (0, theme::headerHeight + row * theme::cellHeight, theme::sceneWidth, theme::cellHeight);
+
+    addSceneButton.setBounds (juce::Rectangle<int> (0, theme::headerHeight + numScenes * theme::cellHeight,
+                                                    theme::sceneWidth, theme::cellHeight).reduced (8, 10));
+
+    int i = 0;
+
+    for (int col = 0; col < numTracks; ++col)
+        for (int row = 0; row < numScenes; ++row)
+            if (auto cell = cells[i++])
+                cell->setBounds (theme::sceneWidth + col * theme::cellWidth,
+                                 theme::headerHeight + row * theme::cellHeight,
+                                 theme::cellWidth, theme::cellHeight);
+}
+
+void GridView::paint (juce::Graphics& g)
+{
+    g.fillAll (theme::background);
+}

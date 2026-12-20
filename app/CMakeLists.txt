@@ -1,0 +1,82 @@
+set(TARGET_NAME TVANDStudio)
+
+juce_add_gui_app(${TARGET_NAME}
+    PRODUCT_NAME "TVAND Studio"
+    COMPANY_NAME "tvand"
+    BUNDLE_ID "com.tvand.studio"
+    VERSION ${PROJECT_VERSION}
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "Audio recording"
+    NEEDS_CURL FALSE
+    NEEDS_WEB_BROWSER FALSE)
+
+juce_generate_juce_header(${TARGET_NAME})
+
+set(SourceFiles
+    Source/Main.cpp
+    Source/MainComponent.h
+    Source/MainComponent.cpp
+    Source/engine/StudioEngine.h
+    Source/engine/StudioEngine.cpp
+    Source/engine/Launch.h
+    Source/engine/Launch.cpp
+    Source/engine/ClipLoader.h
+    Source/engine/ClipLoader.cpp
+    Source/ui/Theme.h
+    Source/ui/TransportBar.h
+    Source/ui/TransportBar.cpp
+    Source/ui/live/CellComponent.h
+    Source/ui/live/CellComponent.cpp
+    Source/ui/live/GridView.h
+    Source/ui/live/GridView.cpp
+    Source/ui/live/TracksView.h
+    Source/ui/live/TracksView.cpp)
+
+target_sources(${TARGET_NAME} PRIVATE ${SourceFiles})
+source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX Source FILES ${SourceFiles})
+
+target_include_directories(${TARGET_NAME} PRIVATE Source)
+
+target_compile_definitions(${TARGET_NAME} PRIVATE
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:${TARGET_NAME},JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:${TARGET_NAME},JUCE_VERSION>"
+    JUCE_PLUGINHOST_VST3=1
+    JUCE_PLUGINHOST_AU=0
+    JUCE_PLUGINHOST_LADSPA=0
+    JUCE_ASIO=0            # set to 1 after dropping the Steinberg ASIO SDK into app/asio_sdk (see README)
+    JUCE_WASAPI=1
+    JUCE_DIRECTSOUND=1
+    JUCE_MODAL_LOOPS_PERMITTED=1
+    JUCE_STRICT_REFCOUNTEDPOINTER=1
+    JUCE_USE_CURL=0
+    JUCE_WEB_BROWSER=0
+    TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
+
+# Optional ASIO support: JUCE needs Steinberg's ASIO SDK headers, which can't be
+# redistributed. Unzip the SDK so that app/asio_sdk/common/iasiodrv.h exists and
+# the define above is flipped automatically.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/asio_sdk/common/iasiodrv.h")
+    message(STATUS "ASIO SDK found: enabling JUCE_ASIO")
+    target_include_directories(${TARGET_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/asio_sdk/common")
+    target_compile_definitions(${TARGET_NAME} PRIVATE JUCE_ASIO=1)
+endif()
+
+target_link_libraries(${TARGET_NAME} PRIVATE
+    tracktion::tracktion_core
+    tracktion::tracktion_engine
+    tracktion::tracktion_graph
+    juce::juce_audio_devices
+    juce::juce_audio_processors
+    juce::juce_audio_utils
+    juce::juce_gui_extra
+    juce::juce_recommended_config_flags
+    juce::juce_recommended_lto_flags
+    juce::juce_recommended_warning_flags)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(${TARGET_NAME} PRIVATE "-latomic")
+endif()
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
+    target_compile_options(${TARGET_NAME} PRIVATE -Wno-unknown-pragmas)
+endif()
