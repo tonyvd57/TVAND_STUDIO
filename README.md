@@ -25,9 +25,11 @@ analysis service (beat tracking, chords, audio-to-MIDI) joins in phase 2.
 
 Requirements:
 
-- Visual Studio 2022 with the "Desktop development with C++" workload
-  (this brings CMake and Ninja).
-- Git.
+- Visual Studio 2022 or newer with the "Desktop development with C++" workload
+  (this brings CMake and Ninja). For Visual Studio 2026 use the generator name
+  `"Visual Studio 18 2026"` below.
+- Git for Windows (<https://git-scm.com/download/win>), installed with its
+  defaults so that `git` is on the PATH. GitHub Desktop alone isn't enough.
 
 ```bat
 git clone https://github.com/tonyvd57/tvand_studio.git
@@ -53,15 +55,22 @@ which can't be redistributed. Download it from
 detects the folder and enables ASIO. Without it the app uses WASAPI and
 DirectSound, which are fine for composing.
 
-### Building from a local Tracktion checkout
+### Building from local JUCE and Tracktion checkouts
 
-To avoid the download, point CMake at an existing checkout (with its `modules/juce`
-submodule initialised):
+To avoid the download, point CMake at existing checkouts:
 
 ```bat
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 ^
+  -DFETCHCONTENT_SOURCE_DIR_JUCE=C:\src\JUCE ^
   -DFETCHCONTENT_SOURCE_DIR_TRACKTION_ENGINE=C:\src\tracktion_engine
 ```
+
+### Building inside Visual Studio instead of the command line
+
+Visual Studio can open the folder directly (**File > Open > Folder**), which uses
+its built-in CMake and Ninja. The first configure downloads the engine; then
+**Build > Build All** and run `TVAND Studio.exe` from the startup-item dropdown.
+Git for Windows must be installed and on the PATH for the download to work.
 
 ## Layout
 
