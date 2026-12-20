@@ -70,8 +70,11 @@ target_link_libraries(${TARGET_NAME} PRIVATE
     juce::juce_audio_utils
     juce::juce_gui_extra
     juce::juce_recommended_config_flags
-    juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags)
+
+# Link-time optimisation (juce_recommended_lto_flags) is left out on purpose:
+# it adds several GB of memory use to the compile and link of the engine and
+# brought MSVC to "compiler is out of heap space" on a modest PC.
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(${TARGET_NAME} PRIVATE "-latomic")

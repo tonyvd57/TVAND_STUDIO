@@ -11,15 +11,20 @@ set_property(GLOBAL PROPERTY USE_FOLDERS ON)
 if(MSVC)
     # Static runtime so the .exe runs without the VC++ redistributable.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-    add_compile_options(/MP)
 endif()
 
 # ------------------------------------------------------------------------------
-# Tracktion Engine (brings JUCE with it as a submodule).
+# JUCE and Tracktion Engine.
 #
-# Pinned to a commit on the develop branch, which has the clip launcher
-# (scenes, clip slots, launch quantisation) that the Live grid is built on.
-# To build from a local checkout instead of downloading, configure with
+# Tracktion Engine is pinned to a commit on its develop branch, which has the
+# clip launcher (scenes, clip slots, launch quantisation) that the Live grid is
+# built on. JUCE is fetched separately, at the exact commit that Tracktion's
+# own modules/juce submodule points to, because the submodule uses an SSH
+# address that fails on a machine without GitHub SSH keys. Tracktion's CMake
+# skips its submodule when a juce::juce_core target already exists.
+#
+# To build from local checkouts instead of downloading, configure with
+#   -DFETCHCONTENT_SOURCE_DIR_JUCE=C:/path/to/JUCE
 #   -DFETCHCONTENT_SOURCE_DIR_TRACKTION_ENGINE=C:/path/to/tracktion_engine
 # ------------------------------------------------------------------------------
 include(FetchContent)
@@ -28,12 +33,19 @@ set(TE_ADD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(JUCE_ENABLE_MODULE_SOURCE_GROUPS ON CACHE BOOL "" FORCE)
 
 FetchContent_Declare(
-    tracktion_engine
-    GIT_REPOSITORY https://github.com/Tracktion/tracktion_engine.git
-    GIT_TAG        f222a3b23ccf4d3ffd4abe1c5eea9ae5e75b76d2  # develop, 2026-12-20, engine 3.5.0 / JUCE 9.0.8
-    GIT_SUBMODULES_RECURSE ON
+    juce
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        f01dd340875e9858201327f703ea0ecea26a1623  # JUCE 9.0.8, as pinned by Tracktion below
+    GIT_SUBMODULES ""
     GIT_PROGRESS   ON)
 
-FetchContent_MakeAvailable(tracktion_engine)
+FetchContent_Declare(
+    tracktion_engine
+    GIT_REPOSITORY https://github.com/Tracktion/tracktion_engine.git
+    GIT_TAG        f222a3b23ccf4d3ffd4abe1c5eea9ae5e75b76d2  # develop, 2026-12-20, engine 3.5.0
+    GIT_SUBMODULES ""                                        # JUCE comes from the declaration above
+    GIT_PROGRESS   ON)
+
+FetchContent_MakeAvailable(juce tracktion_engine)
 
 add_subdirectory(app)
