@@ -68,9 +68,14 @@ cmake -S . -B build -G "Visual Studio 17 2022" -A x64 ^
 ### Building inside Visual Studio instead of the command line
 
 Visual Studio can open the folder directly (**File > Open > Folder**), which uses
-its built-in CMake and Ninja. The first configure downloads the engine; then
+its built-in CMake and Ninja with the presets in `CMakePresets.json` (pick
+"x64 Release" in the toolbar). The first configure downloads the engine; then
 **Build > Build All** and run `TVAND Studio.exe` from the startup-item dropdown.
 Git for Windows must be installed and on the PATH for the download to work.
+
+The presets build two files at a time (`"jobs": 2`), because the engine's
+source files are large and the MSVC compiler runs out of heap space when one is
+compiled per core on a PC with little RAM. With 32 GB or more, raise `jobs`.
 
 ## Layout
 
