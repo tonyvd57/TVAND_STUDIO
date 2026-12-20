@@ -1,6 +1,7 @@
 #include "CellComponent.h"
 #include "engine/ClipLoader.h"
 #include "engine/Launch.h"
+#include "engine/SliceChain.h"
 #include "ui/Theme.h"
 
 CellComponent::CellComponent (te::ClipSlot& s)
@@ -75,9 +76,28 @@ void CellComponent::paint (juce::Graphics& g)
     g.setColour (edge);
     g.drawRoundedRectangle (r, 4.0f, edgeWidth);
 
+    // A chained section plays once then hands over to the right, or stops at the end of the chain
+    if (chain::playsOnce (*clip))
+    {
+        auto mark = r.reduced (5.0f).removeFromTop (12.0f).removeFromRight (12.0f);
+        g.setColour (theme::text.withAlpha (0.8f));
+
+        if (chain::getNext (*clip).isValid())
+        {
+            juce::Path arrow;
+            arrow.addTriangle (mark.getX() + 2.0f, mark.getY() + 1.0f, mark.getRight() - 1.0f, mark.getCentreY(),
+                               mark.getX() + 2.0f, mark.getBottom() - 1.0f);
+            g.fillPath (arrow);
+        }
+        else
+        {
+            g.fillRect (mark.reduced (3.0f));
+        }
+    }
+
     g.setColour (theme::text);
     g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
-    g.drawFittedText (clip->getName(), r.reduced (6.0f, 4.0f).toNearestInt().withTrimmedBottom (14),
+    g.drawFittedText (clip->getName(), r.reduced (6.0f, 4.0f).toNearestInt().withTrimmedBottom (14).withTrimmedRight (12),
                       juce::Justification::topLeft, 1);
 
     if (auto wc = dynamic_cast<te::WaveAudioClip*> (clip))

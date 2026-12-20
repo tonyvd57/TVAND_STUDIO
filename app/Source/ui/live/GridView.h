@@ -6,8 +6,12 @@
 namespace te = tracktion;
 
 /**
-    The Live grid: tracks as columns, scenes as rows, a CellComponent at each
-    crossing. Scene buttons down the left launch a whole row.
+    The Live grid, laid out like GarageBand's Live Loops: every row is a
+    track, every column is a scene (a section of the song), with a
+    CellComponent at each crossing. The play button above a column starts
+    every cell in that column together; cells along a row belong to one
+    track, so only one of them plays at a time and a song is built by moving
+    left to right.
 
     The grid rebuilds itself when tracks, scenes or slots are added or removed
     in the song, so it always mirrors the Edit.
@@ -33,7 +37,7 @@ private:
     class SceneButton;
 
     juce::TextButton stopAllButton { "Stop" };
-    juce::TextButton addSceneButton { "+ scene" };
+    juce::TextButton addSceneButton { "+ column" };
     juce::TextButton addTrackButton { "+ track" };
     juce::OwnedArray<TrackHeader> trackHeaders;
     juce::OwnedArray<SceneButton> sceneButtons;

@@ -44,7 +44,7 @@ public:
         g.fillRoundedRectangle (r.toFloat(), 4.0f);
 
         // Header: colour strip + name
-        auto header = r.removeFromLeft (theme::sceneWidth + 40);
+        auto header = r.removeFromLeft (theme::trackHeaderWidth);
         g.setColour (track.getColour().isTransparent() ? theme::textDim : track.getColour());
         g.fillRoundedRectangle (header.removeFromLeft (5).toFloat(), 2.0f);
 

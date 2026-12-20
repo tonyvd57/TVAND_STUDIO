@@ -21,11 +21,11 @@ public:
         g.fillRect (r);
 
         g.setColour (track.getColour().isTransparent() ? theme::textDim : track.getColour());
-        g.fillRect (r.removeFromTop (3));
+        g.fillRect (r.removeFromLeft (4));
 
         g.setColour (theme::text);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawFittedText (track.getName(), r.reduced (6, 2).withTrimmedRight (26), juce::Justification::centredLeft, 1);
+        g.drawFittedText (track.getName(), r.reduced (6, 2).withTrimmedRight (26), juce::Justification::centredLeft, 2);
     }
 
     void resized() override
@@ -86,7 +86,7 @@ public:
         g.setColour (isMouseOver() ? theme::panelLight : theme::panel);
         g.fillRoundedRectangle (r, 4.0f);
 
-        auto play = r.removeFromLeft (r.getHeight()).reduced (12.0f);
+        auto play = r.removeFromLeft (r.getHeight()).reduced (10.0f);
         juce::Path tri;
         tri.addTriangle (play.getX(), play.getY(), play.getRight(), play.getCentreY(), play.getX(), play.getBottom());
         g.setColour (scene.colour.get().isTransparent() ? theme::text : scene.colour.get());
@@ -95,7 +95,7 @@ public:
         g.setColour (theme::text);
         g.setFont (12.5f);
         auto name = scene.name.get().isNotEmpty() ? scene.name.get()
-                                                  : "Scene " + juce::String (scene.getIndex() + 1);
+                                                  : juce::String (scene.getIndex() + 1);
         g.drawFittedText (name, r.toNearestInt().reduced (2), juce::Justification::centredLeft, 1);
     }
 
@@ -115,7 +115,7 @@ public:
             if (safe == nullptr)
                 return;
 
-            auto* w = new juce::AlertWindow ("Rename scene", {}, juce::MessageBoxIconType::NoIcon);
+            auto* w = new juce::AlertWindow ("Rename column", {}, juce::MessageBoxIconType::NoIcon);
             w->addTextEditor ("name", safe->name.get(), "Name");
             w->addButton ("OK", 1, juce::KeyPress (juce::KeyPress::returnKey));
             w->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
@@ -126,7 +126,7 @@ public:
             }), true);
         });
 
-        m.addItem ("Delete scene", [safe]
+        m.addItem ("Delete column", [safe]
         {
             if (safe != nullptr)
                 safe->sceneList.deleteScene (*safe);
@@ -239,8 +239,8 @@ void GridView::rebuild()
     {
         auto slots = t->getClipSlotList().getClipSlots();
 
-        for (int row = 0; row < numScenes; ++row)
-            if (auto slot = slots[row])
+        for (int col = 0; col < numScenes; ++col)
+            if (auto slot = slots[col])
                 addAndMakeVisible (cells.add (new CellComponent (*slot)));
     }
 
@@ -252,33 +252,35 @@ void GridView::rebuild()
 juce::Rectangle<int> GridView::getPreferredBounds() const
 {
     return { 0, 0,
-             theme::sceneWidth + (numTracks + 1) * theme::cellWidth,
-             theme::headerHeight + (numScenes + 1) * theme::cellHeight };
+             theme::trackHeaderWidth + (numScenes + 1) * theme::cellWidth,
+             theme::columnHeaderHeight + (numTracks + 1) * theme::cellHeight };
 }
 
 void GridView::resized()
 {
-    stopAllButton.setBounds (juce::Rectangle<int> (0, 0, theme::sceneWidth, theme::headerHeight).reduced (6, 7));
+    const int left = theme::trackHeaderWidth;
+    const int top = theme::columnHeaderHeight;
 
-    for (int col = 0; col < trackHeaders.size(); ++col)
-        trackHeaders[col]->setBounds (theme::sceneWidth + col * theme::cellWidth, 0, theme::cellWidth, theme::headerHeight);
+    stopAllButton.setBounds (juce::Rectangle<int> (0, 0, left, top).reduced (6, 6));
 
-    addTrackButton.setBounds (juce::Rectangle<int> (theme::sceneWidth + numTracks * theme::cellWidth, 0,
-                                                    theme::cellWidth, theme::headerHeight).reduced (10, 7));
+    for (int col = 0; col < sceneButtons.size(); ++col)
+        sceneButtons[col]->setBounds (left + col * theme::cellWidth, 0, theme::cellWidth, top);
 
-    for (int row = 0; row < sceneButtons.size(); ++row)
-        sceneButtons[row]->setBounds (0, theme::headerHeight + row * theme::cellHeight, theme::sceneWidth, theme::cellHeight);
+    addSceneButton.setBounds (juce::Rectangle<int> (left + numScenes * theme::cellWidth, 0,
+                                                    theme::cellWidth, top).reduced (10, 6));
 
-    addSceneButton.setBounds (juce::Rectangle<int> (0, theme::headerHeight + numScenes * theme::cellHeight,
-                                                    theme::sceneWidth, theme::cellHeight).reduced (8, 10));
+    for (int row = 0; row < trackHeaders.size(); ++row)
+        trackHeaders[row]->setBounds (0, top + row * theme::cellHeight, left, theme::cellHeight);
+
+    addTrackButton.setBounds (juce::Rectangle<int> (0, top + numTracks * theme::cellHeight,
+                                                    left, theme::cellHeight).reduced (8, 12));
 
     int i = 0;
 
-    for (int col = 0; col < numTracks; ++col)
-        for (int row = 0; row < numScenes; ++row)
+    for (int row = 0; row < numTracks; ++row)
+        for (int col = 0; col < numScenes; ++col)
             if (auto cell = cells[i++])
-                cell->setBounds (theme::sceneWidth + col * theme::cellWidth,
-                                 theme::headerHeight + row * theme::cellHeight,
+                cell->setBounds (left + col * theme::cellWidth, top + row * theme::cellHeight,
                                  theme::cellWidth, theme::cellHeight);
 }
 

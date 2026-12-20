@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "SliceChain.h"
 
 namespace te = tracktion;
 
@@ -43,6 +44,7 @@ public:
 private:
     te::Engine engine { "TVAND Studio" };
     std::unique_ptr<te::Edit> edit;
+    std::unique_ptr<SliceSequencer> sequencer;   ///< Plays chained sections one after another
 
     void setUpDefaultSong();
     void installEdit (std::unique_ptr<te::Edit>);
