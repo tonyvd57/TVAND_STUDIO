@@ -10,16 +10,18 @@ bool isAudioFile (const juce::File& f)
 
 double guessBpmFromLength (double lengthInSeconds, double songBpm)
 {
-    if (lengthInSeconds <= 0.0)
+    if (lengthInSeconds <= 0.0 || songBpm <= 0.0)
         return songBpm;
 
+    // First try: the file is a loop of 1, 2, 4, 8 or 16 bars whose tempo is
+    // close to the song's. Accept the best fit only if it is within 25% of the
+    // song tempo, because a bigger stretch than that is almost always wrong.
     double best = songBpm;
     double bestDistance = std::numeric_limits<double>::max();
 
     for (int bars : { 1, 2, 4, 8, 16 })
     {
-        const double beats = bars * 4.0;
-        const double bpm = beats * 60.0 / lengthInSeconds;
+        const double bpm = bars * 4.0 * 60.0 / lengthInSeconds;
 
         // Compare on a log scale so 60 vs 120 is as far as 120 vs 240.
         const double distance = std::abs (std::log2 (bpm / songBpm));
@@ -31,7 +33,14 @@ double guessBpmFromLength (double lengthInSeconds, double songBpm)
         }
     }
 
-    return best;
+    if (bestDistance <= std::log2 (1.25))
+        return best;
+
+    // Otherwise it is a recording of any length, not a loop: assume it was
+    // played at the song tempo and only nudge it so it spans a whole number of
+    // bars. For a long recording that is a change of well under 1%.
+    const double wholeBars = std::max (1.0, std::round (lengthInSeconds * songBpm / 240.0));
+    return wholeBars * 240.0 / lengthInSeconds;
 }
 
 static double getSongBpm (te::Edit& edit)
@@ -79,7 +88,9 @@ te::WaveAudioClip::Ptr loadFileIntoSlot (te::ClipSlot& slot, const juce::File& f
 
     double sourceBpm = info.loopInfo.getBpm (info);
 
-    if (sourceBpm <= 0.0)
+    // Metadata that would mean more than a 2x stretch is more likely wrong
+    // than right (a 10-minute file tagged "4 bars", say); fall back to the guess.
+    if (sourceBpm <= 0.0 || sourceBpm > songBpm * 2.0 || sourceBpm < songBpm * 0.5)
         sourceBpm = guessBpmFromLength (seconds, songBpm);
 
     const double numBeats = std::max (1.0, std::round (seconds * sourceBpm / 60.0));

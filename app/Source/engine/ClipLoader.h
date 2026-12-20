@@ -21,8 +21,9 @@ namespace cliploader
         Returns nullptr if the file couldn't be read. */
     te::WaveAudioClip::Ptr loadFileIntoSlot (te::ClipSlot&, const juce::File&);
 
-    /** Guesses the tempo of a loop from its length: the number of whole bars
-        (1, 2, 4, 8 or 16 at 4/4) whose tempo lands closest to the song's. */
+    /** Guesses the tempo of a file from its length. A file that fits 1, 2, 4,
+        8 or 16 bars within 25% of the song tempo is taken as a loop at that
+        tempo; anything else is taken as a recording at the song tempo. */
     double guessBpmFromLength (double lengthInSeconds, double songBpm);
 
     /** Sets the tempo the file was recorded at, and re-fits the clip to the song. */
