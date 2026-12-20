@@ -27,6 +27,8 @@ void MainComponent::rebuildViews()
     viewport.setViewedComponent (nullptr, false);
     gridView = std::make_unique<GridView> (studio.getEdit());
     tracksView = std::make_unique<TracksView> (studio.getEdit());
+    songStrip = std::make_unique<SongStrip> (studio.getEdit());
+    addAndMakeVisible (*songStrip);
     showView (transportBar.getView());
 }
 
@@ -64,6 +66,10 @@ void MainComponent::resized()
 {
     auto r = getLocalBounds();
     transportBar.setBounds (r.removeFromTop (50));
+
+    if (songStrip != nullptr)
+        songStrip->setBounds (r.removeFromBottom (SongStrip::preferredHeight));
+
     viewport.setBounds (r);
 
     // The tracks view fills the width; the grid keeps its cell size and scrolls.
