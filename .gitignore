@@ -1,0 +1,27 @@
+# Build output
+build/
+build-*/
+out/
+cmake-build-*/
+_deps/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+CMakeSettings.json
+CMakeUserPresets.json
+
+# Third-party SDKs that can't be redistributed
+app/asio_sdk/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python (analysis service, phase 2)
+__pycache__/
+*.pyc
+.venv/
