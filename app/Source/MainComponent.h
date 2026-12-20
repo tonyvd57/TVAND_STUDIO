@@ -5,11 +5,13 @@
 #include "ui/TransportBar.h"
 #include "ui/live/GridView.h"
 #include "ui/live/TracksView.h"
+#include "ui/live/SongStrip.h"
 
 /**
     The main window's content: the transport bar on top and, below it, the
     Live grid or the tracks view of the open song. Tab switches between the
     two without stopping playback, Space starts and stops the transport.
+    Along the bottom, the song strip chops a whole recording into cells.
 */
 class MainComponent : public juce::Component
 {
@@ -27,6 +29,7 @@ private:
     juce::Viewport viewport;
     std::unique_ptr<GridView> gridView;
     std::unique_ptr<TracksView> tracksView;
+    std::unique_ptr<SongStrip> songStrip;
     juce::TooltipWindow tooltips { this };
 
     void rebuildViews();

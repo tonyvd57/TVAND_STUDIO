@@ -22,6 +22,8 @@ set(SourceFiles
     Source/engine/Launch.cpp
     Source/engine/ClipLoader.h
     Source/engine/ClipLoader.cpp
+    Source/engine/SongChopper.h
+    Source/engine/SongChopper.cpp
     Source/ui/Theme.h
     Source/ui/TransportBar.h
     Source/ui/TransportBar.cpp
@@ -30,7 +32,9 @@ set(SourceFiles
     Source/ui/live/GridView.h
     Source/ui/live/GridView.cpp
     Source/ui/live/TracksView.h
-    Source/ui/live/TracksView.cpp)
+    Source/ui/live/TracksView.cpp
+    Source/ui/live/SongStrip.h
+    Source/ui/live/SongStrip.cpp)
 
 target_sources(${TARGET_NAME} PRIVATE ${SourceFiles})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX Source FILES ${SourceFiles})

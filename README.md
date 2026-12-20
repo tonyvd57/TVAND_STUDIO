@@ -17,6 +17,10 @@ analysis service (beat tracking, chords, audio-to-MIDI) joins in phase 2.
   onto it). The file's tempo comes from its loop metadata, or is guessed from its
   length; right-click the cell to correct the source tempo or the loop length.
   Cells are time-stretched to the song tempo.
+- Song strip along the bottom: load a whole recording (or drop one on it), set
+  its tempo and a slice length, and chop it at bar lines into the cells of a
+  scene (one per track) or down a track (one per scene). Slices point into the
+  same file, nothing is copied.
 - Tracks view of the same song: one lane per track with the playing cell, its
   progress and a level meter. `Tab` switches views, `Space` starts and stops.
 - Songs save as `.tvand` files under `Documents\TVAND Studio`.
@@ -90,6 +94,8 @@ app/Source/
   ui/live/GridView.*     The Live grid (scene buttons, track headers, cells)
   ui/live/CellComponent.* One cell: launch/stop, load file, context menu
   ui/live/TracksView.*   The Live tracks view (lanes with meters)
+  ui/live/SongStrip.*    Bottom strip: load a song, chop it into cells
+  engine/SongChopper.*   Slicing a recording into bar-length clips
 ```
 
 Both views read and write the same `te::Edit`, which is also what the Multitrack

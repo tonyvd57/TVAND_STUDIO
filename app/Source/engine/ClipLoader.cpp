@@ -127,8 +127,9 @@ void setLoopBars (te::WaveAudioClip& clip, int bars)
     if (bars <= 0)
         return;
 
-    const te::BeatRange range { te::BeatPosition(), te::BeatDuration::fromBeats (bars * 4.0) };
-    clip.setPosition (te::createClipPosition (clip.edit.tempoSequence, range));
+    // Keep the loop's start (a slice of a longer recording starts mid-file).
+    const te::BeatRange range { clip.getLoopRangeBeats().getStart(), te::BeatDuration::fromBeats (bars * 4.0) };
+    clip.setPosition (te::createClipPosition (clip.edit.tempoSequence, te::BeatRange { te::BeatPosition(), range.getLength() }));
     clip.setLoopRangeBeats (range);
 }
 
