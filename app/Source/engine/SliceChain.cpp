@@ -5,6 +5,7 @@ namespace chain
 
 static const juce::Identifier playsOnceId ("tvandPlaysOnce");
 static const juce::Identifier nextTrackId ("tvandNextTrack");
+static const juce::Identifier nextTrackItemId ("tvandNextTrackID");
 static const juce::Identifier nextSceneId ("tvandNextScene");
 
 void setPlaysOnce (te::Clip& clip, bool shouldPlayOnce)
@@ -27,19 +28,37 @@ void setNext (te::Clip& clip, Next next)
     if (next.isValid())
     {
         clip.state.setProperty (nextTrackId, next.track, um);
+
+        // Rows can be added or deleted above it later, so remember which track it is too
+        if (auto track = te::getAudioTracks (clip.edit)[next.track])
+            clip.state.setProperty (nextTrackItemId, track->itemID.toVar(), um);
+
         clip.state.setProperty (nextSceneId, next.scene, um);
     }
     else
     {
         clip.state.removeProperty (nextTrackId, um);
+        clip.state.removeProperty (nextTrackItemId, um);
         clip.state.removeProperty (nextSceneId, um);
     }
 }
 
 Next getNext (te::Clip& clip)
 {
-    return { (int) clip.state.getProperty (nextTrackId, -1),
-             (int) clip.state.getProperty (nextSceneId, -1) };
+    int track = clip.state.getProperty (nextTrackId, -1);
+
+    if (clip.state.hasProperty (nextTrackItemId))
+    {
+        const auto id = te::EditItemID::fromVar (clip.state[nextTrackItemId]);
+        const auto tracks = te::getAudioTracks (clip.edit);
+        track = -1;
+
+        for (int i = 0; i < tracks.size(); ++i)
+            if (tracks[i]->itemID == id)
+                track = i;
+    }
+
+    return { track, (int) clip.state.getProperty (nextSceneId, -1) };
 }
 
 te::Clip* getNextClip (te::Clip& clip)

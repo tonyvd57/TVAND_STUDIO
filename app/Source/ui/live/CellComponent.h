@@ -2,6 +2,8 @@
 
 #include <JuceHeader.h>
 
+class StemExtractor;
+
 namespace te = tracktion;
 
 /**
@@ -9,7 +11,7 @@ namespace te = tracktion;
 
     Click a filled cell to launch it (or stop it if it is playing), click an
     empty cell to load an audio file into it, drop a file on it, or right-click
-    for tempo and loop-length settings. Phase 2 adds "search the library"
+    for tempo, loop-length and stem settings. Phase 2 adds "search the library"
     to the same menu.
 */
 class CellComponent : public juce::Component,
@@ -17,7 +19,7 @@ class CellComponent : public juce::Component,
                       private juce::Timer
 {
 public:
-    explicit CellComponent (te::ClipSlot&);
+    CellComponent (te::ClipSlot&, StemExtractor&);
     ~CellComponent() override;
 
     void paint (juce::Graphics&) override;
@@ -30,8 +32,12 @@ public:
 
     te::ClipSlot& getSlot()     { return slot; }
 
+    /** Called when the user wants to cut this cell up in the song strip. */
+    std::function<void (te::WaveAudioClip&)> onChop;
+
 private:
     te::ClipSlot& slot;
+    StemExtractor& stemExtractor;
     bool dragOver = false;
     std::unique_ptr<juce::FileChooser> chooser;
 
@@ -42,6 +48,8 @@ private:
     void chooseFile();
     void askForSourceBpm();
     void clearCell();
+    void addStemItems (juce::PopupMenu&, te::WaveAudioClip&);
+    void extractStems (bool wholeRow);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CellComponent)
 };

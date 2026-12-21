@@ -28,6 +28,10 @@ set(SourceFiles
     Source/engine/SliceChain.cpp
     Source/engine/BeatDetector.h
     Source/engine/BeatDetector.cpp
+    Source/engine/StemTools.h
+    Source/engine/StemTools.cpp
+    Source/engine/StemExtractor.h
+    Source/engine/StemExtractor.cpp
     Source/ui/Theme.h
     Source/ui/TransportBar.h
     Source/ui/TransportBar.cpp
@@ -38,12 +42,21 @@ set(SourceFiles
     Source/ui/live/TracksView.h
     Source/ui/live/TracksView.cpp
     Source/ui/live/SongStrip.h
-    Source/ui/live/SongStrip.cpp)
+    Source/ui/live/SongStrip.cpp
+    Source/ui/live/StemStatusBar.h
+    Source/ui/live/StemStatusBar.cpp)
 
 target_sources(${TARGET_NAME} PRIVATE ${SourceFiles})
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX Source FILES ${SourceFiles})
 
 target_include_directories(${TARGET_NAME} PRIVATE Source)
+
+# The Python helper that extracts stems travels inside the .exe
+juce_add_binary_data(TVANDStemFiles
+    HEADER_NAME StemFiles.h
+    NAMESPACE StemFiles
+    SOURCES ../stems/stems.py ../stems/requirements.txt)
+target_link_libraries(${TARGET_NAME} PRIVATE TVANDStemFiles)
 
 target_compile_definitions(${TARGET_NAME} PRIVATE
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:${TARGET_NAME},JUCE_PRODUCT_NAME>"
@@ -76,6 +89,7 @@ target_link_libraries(${TARGET_NAME} PRIVATE
     juce::juce_audio_devices
     juce::juce_audio_processors
     juce::juce_audio_utils
+    juce::juce_cryptography
     juce::juce_dsp
     juce::juce_gui_extra
     juce::juce_recommended_config_flags
@@ -143,5 +157,41 @@ if(TVAND_BUILD_TESTS)
 
     if(UNIX AND NOT APPLE)
         target_link_libraries(TVANDChainTest PRIVATE atomic)
+    endif()
+
+    # Puts stems into the grid and plays them offline. With a Python that has
+    # Demucs (TVAND_STEMS_PYTHON) it also runs the extraction itself.
+    juce_add_console_app(TVANDStemTest PRODUCT_NAME "TVAND Stem Test")
+    juce_generate_juce_header(TVANDStemTest)
+    target_sources(TVANDStemTest PRIVATE
+        Tests/StemTest.cpp
+        Source/engine/StemExtractor.cpp
+        Source/engine/StemTools.cpp
+        Source/engine/SongChopper.cpp
+        Source/engine/SliceChain.cpp
+        Source/engine/Launch.cpp
+        Source/engine/ClipLoader.cpp)
+    target_include_directories(TVANDStemTest PRIVATE Source)
+    target_compile_definitions(TVANDStemTest PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=1
+        JUCE_PLUGINHOST_VST3=0
+        TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
+    target_link_libraries(TVANDStemTest PRIVATE
+        TVANDStemFiles
+        tracktion::tracktion_core
+        tracktion::tracktion_engine
+        tracktion::tracktion_graph
+        juce::juce_audio_devices
+        juce::juce_audio_processors
+        juce::juce_audio_utils
+        juce::juce_cryptography
+        juce::juce_dsp
+        juce::juce_gui_extra
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(TVANDStemTest PRIVATE atomic)
     endif()
 endif()

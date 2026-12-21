@@ -31,6 +31,10 @@ public:
 
     void loadSong (const juce::File&);
 
+    /** Loads a cell that plays (nearly) its whole file, a stem for example. Its tempo is
+        known, so its bar lines come from that and not from beat detection. */
+    void loadCell (te::WaveAudioClip&);
+
     static constexpr int preferredHeight = 118;
 
 private:
@@ -61,6 +65,7 @@ private:
     std::unique_ptr<Analyser> analyser;
 
     void chooseFile();
+    bool openFile (const juce::File&, double bpm);
     void startAnalysis();
     void analysisFinished (const juce::File&, const beats::Analysis&);
     void updateInfo();

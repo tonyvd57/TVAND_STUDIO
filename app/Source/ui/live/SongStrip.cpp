@@ -134,8 +134,6 @@ void SongStrip::loadSong (const juce::File& file)
     if (! cliploader::isAudioFile (file))
         return;
 
-    analyser.reset();
-
     const te::AudioFile audioFile (edit.engine, file);
     const auto info = audioFile.getInfo();
 
@@ -156,6 +154,35 @@ void SongStrip::loadSong (const juce::File& file)
     if (bpm <= 0.0 || bpm > songBpm * 2.0 || bpm < songBpm * 0.5)
         bpm = cliploader::guessBpmFromLength (info.getLengthInSeconds(), songBpm);
 
+    if (openFile (file, bpm))
+        startAnalysis();
+
+    updateInfo();
+    repaint();
+}
+
+void SongStrip::loadCell (te::WaveAudioClip& clip)
+{
+    if (openFile (clip.getSourceFileReference().getFile(), cliploader::getSourceBpm (clip)))
+    {
+        const double bpm = cliploader::getSourceBpm (clip);
+        plan.useFixedGrid (bpm, clip.getLoopRangeBeats().getStart().inBeats() * 60.0 / juce::jmax (1.0, bpm));
+
+        // A cell is only a few bars long, so start with short sections
+        sliceBox.setSelectedId (1, juce::dontSendNotification);
+        plan.barsPerSlice = 1;
+        nameLabel.setText (clip.getName(), juce::dontSendNotification);
+    }
+
+    updateInfo();
+    repaint();
+}
+
+/** Shows the file with a fixed grid at the tempo. */
+bool SongStrip::openFile (const juce::File& file, double bpm)
+{
+    analyser.reset();
+    analysing = false;
     plan = chopper::Plan();
     plan.file = file;
     plan.barsPerSlice = sliceBox.getSelectedId();
@@ -169,11 +196,7 @@ void SongStrip::loadSong (const juce::File& file)
     thumbnail.setSource (new juce::FileInputSource (file));
     nameLabel.setText (file.getFileNameWithoutExtension(), juce::dontSendNotification);
 
-    if (hasSong)
-        startAnalysis();
-
-    updateInfo();
-    repaint();
+    return hasSong;
 }
 
 void SongStrip::startAnalysis()

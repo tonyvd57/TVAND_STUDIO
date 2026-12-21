@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "SliceChain.h"
+#include "StemExtractor.h"
 
 namespace te = tracktion;
 
@@ -20,6 +21,7 @@ public:
 
     te::Engine& getEngine()         { return engine; }
     te::Edit& getEdit()             { return *edit; }
+    StemExtractor& getStems()       { return *stemExtractor; }
 
     /** Starts a fresh song: 8 tracks, 8 scenes, 120 BPM, saved under Documents/TVAND Studio. */
     void newSong();
@@ -45,6 +47,7 @@ private:
     te::Engine engine { "TVAND Studio" };
     std::unique_ptr<te::Edit> edit;
     std::unique_ptr<SliceSequencer> sequencer;   ///< Plays chained sections one after another
+    std::unique_ptr<StemExtractor> stemExtractor;
 
     void setUpDefaultSong();
     void installEdit (std::unique_ptr<te::Edit>);
