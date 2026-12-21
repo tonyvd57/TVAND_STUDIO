@@ -5,7 +5,7 @@
 namespace te = tracktion;
 
 /**
-    One cell of the Live grid: a clip slot at track x scene.
+    One cell of the Live grid: a clip slot at track (row) x scene (column).
 
     Click a filled cell to launch it (or stop it if it is playing), click an
     empty cell to load an audio file into it, drop a file on it, or right-click

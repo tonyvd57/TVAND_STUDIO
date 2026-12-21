@@ -24,6 +24,10 @@ set(SourceFiles
     Source/engine/ClipLoader.cpp
     Source/engine/SongChopper.h
     Source/engine/SongChopper.cpp
+    Source/engine/SliceChain.h
+    Source/engine/SliceChain.cpp
+    Source/engine/BeatDetector.h
+    Source/engine/BeatDetector.cpp
     Source/ui/Theme.h
     Source/ui/TransportBar.h
     Source/ui/TransportBar.cpp
@@ -72,6 +76,7 @@ target_link_libraries(${TARGET_NAME} PRIVATE
     juce::juce_audio_devices
     juce::juce_audio_processors
     juce::juce_audio_utils
+    juce::juce_dsp
     juce::juce_gui_extra
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
@@ -86,4 +91,57 @@ endif()
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU")
     target_compile_options(${TARGET_NAME} PRIVATE -Wno-unknown-pragmas)
+endif()
+
+# A small console program that checks the beat detector on generated audio.
+# Off by default so the Visual Studio build stays as it was.
+option(TVAND_BUILD_TESTS "Build the beat detector test program" OFF)
+
+if(TVAND_BUILD_TESTS)
+    juce_add_console_app(TVANDBeatTest PRODUCT_NAME "TVAND Beat Test")
+    target_sources(TVANDBeatTest PRIVATE
+        Tests/BeatDetectorTest.cpp
+        Source/engine/BeatDetector.cpp)
+    target_include_directories(TVANDBeatTest PRIVATE Source)
+    target_compile_definitions(TVANDBeatTest PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=0)
+    target_link_libraries(TVANDBeatTest PRIVATE
+        juce::juce_audio_formats
+        juce::juce_dsp
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    # Plays a chopped song through the engine offline and checks that the
+    # sections hand over to each other on the beat.
+    juce_add_console_app(TVANDChainTest PRODUCT_NAME "TVAND Chain Test")
+    juce_generate_juce_header(TVANDChainTest)
+    target_sources(TVANDChainTest PRIVATE
+        Tests/ChainTest.cpp
+        Source/engine/SongChopper.cpp
+        Source/engine/SliceChain.cpp
+        Source/engine/Launch.cpp
+        Source/engine/ClipLoader.cpp
+        Source/engine/BeatDetector.cpp)
+    target_include_directories(TVANDChainTest PRIVATE Source)
+    target_compile_definitions(TVANDChainTest PRIVATE
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0
+        JUCE_MODAL_LOOPS_PERMITTED=1
+        JUCE_PLUGINHOST_VST3=0
+        TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
+    target_link_libraries(TVANDChainTest PRIVATE
+        tracktion::tracktion_core
+        tracktion::tracktion_engine
+        tracktion::tracktion_graph
+        juce::juce_audio_devices
+        juce::juce_audio_processors
+        juce::juce_audio_utils
+        juce::juce_dsp
+        juce::juce_gui_extra
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags)
+
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(TVANDChainTest PRIVATE atomic)
+    endif()
 endif()

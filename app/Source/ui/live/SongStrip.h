@@ -2,13 +2,18 @@
 
 #include <JuceHeader.h>
 #include "engine/SongChopper.h"
+#include "engine/BeatDetector.h"
 
 namespace te = tracktion;
 
 /**
     The strip along the bottom of the Live view: load a whole song, see its
-    waveform with the slice boundaries, set its tempo and the slice length,
-    and chop it into the cells of a scene or down a track.
+    waveform with the detected beats and the section boundaries, adjust the
+    tempo, the bar lines and the section length, and chop it into the cells
+    of a row (sections one after another) or a column (parts together).
+
+    Beat detection runs on a background thread when a song is loaded; until
+    it finishes the strip shows a fixed grid at the guessed tempo.
 */
 class SongStrip : public juce::Component,
                   public juce::FileDragAndDropTarget,
@@ -32,15 +37,18 @@ private:
     te::Edit& edit;
     chopper::Plan plan;
     bool hasSong = false;
+    bool analysing = false;
 
     juce::TextButton loadButton { "Load song..." };
     juce::Label nameLabel, infoLabel;
-    juce::Label tempoLabel { {}, "Song tempo" };
+    juce::Label tempoLabel { {}, "Tempo" };
     juce::Slider tempoSlider;
-    juce::Label sliceLabel { {}, "Slice" };
+    juce::Label shiftLabel { {}, "Bar start" };
+    juce::Slider shiftSlider;
+    juce::Label sliceLabel { {}, "Section" };
     juce::ComboBox sliceBox;
-    juce::TextButton chopSceneButton { "Chop into scene..." };
-    juce::TextButton chopTrackButton { "Chop down track..." };
+    juce::TextButton chopRowButton { "Chop along row..." };
+    juce::TextButton chopColumnButton { "Chop into column..." };
     std::unique_ptr<juce::FileChooser> chooser;
 
     juce::AudioFormatManager formatManager;
@@ -49,11 +57,15 @@ private:
 
     juce::Rectangle<int> waveformArea;
 
+    class Analyser;
+    std::unique_ptr<Analyser> analyser;
+
     void chooseFile();
-    void replan();
+    void startAnalysis();
+    void analysisFinished (const juce::File&, const beats::Analysis&);
     void updateInfo();
-    void showSceneMenu();
-    void showTrackMenu();
+    void showRowMenu();
+    void showColumnMenu();
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SongStrip)

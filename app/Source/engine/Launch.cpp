@@ -1,4 +1,5 @@
 #include "Launch.h"
+#include "SliceChain.h"
 
 namespace launch
 {
@@ -131,9 +132,12 @@ void launchScene (te::Scene& scene)
         auto slot = slots[sceneIndex];
         te::Clip* target = slot != nullptr ? slot->getClip() : nullptr;
 
+        // A cell that a chain hands over to is started by the chain, not here
+        const bool follower = slot != nullptr && chain::isFollowerInScene (*slot);
+
         for (int i = 0; i < slots.size(); ++i)
         {
-            if (i == sceneIndex)
+            if (i == sceneIndex && ! follower)
                 continue;
 
             if (auto other = slots[i]->getClip())
@@ -141,7 +145,7 @@ void launchScene (te::Scene& scene)
                     lh->stop (stopPositionFor (*other));
         }
 
-        if (target != nullptr)
+        if (target != nullptr && ! follower)
             if (auto lh = target->getLaunchHandle())
                 lh->play (nextLaunchPosition (edit, quantisationFor (*target)));
     }

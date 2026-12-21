@@ -75,8 +75,10 @@ void StudioEngine::installEdit (std::unique_ptr<te::Edit> newEdit)
 
     // Views must be rebuilt before the old Edit goes away, so tell them with
     // the new one already in place.
+    sequencer.reset();
     auto old = std::move (edit);
     edit = std::move (newEdit);
+    sequencer = std::make_unique<SliceSequencer> (*edit);
 
     edit->ensureNumberOfAudioTracks (1);
     edit->getTransport().ensureContextAllocated();
@@ -104,10 +106,7 @@ void StudioEngine::setUpDefaultSong()
         ++index;
     }
 
-    index = 0;
-
-    for (auto scene : e.getSceneList().getScenes())
-        scene->name = "Scene " + juce::String (++index);
+    // Columns are shown by number until they are renamed
 
     if (auto tempo = e.tempoSequence.getTempo (0))
         tempo->setBpm (120.0);

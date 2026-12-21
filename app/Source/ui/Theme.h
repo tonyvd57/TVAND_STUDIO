@@ -19,11 +19,11 @@ namespace theme
     inline const juce::Colour playQueued   { 0xffe9a23b };
     inline const juce::Colour stopQueued   { 0xff5aa0ff };
 
-    inline constexpr int cellWidth    = 128;
-    inline constexpr int cellHeight   = 46;
-    inline constexpr int sceneWidth   = 96;
-    inline constexpr int headerHeight = 40;
-    inline constexpr int laneHeight   = 56;
+    inline constexpr int cellWidth         = 124;   ///< One column (scene) of the grid
+    inline constexpr int cellHeight        = 52;    ///< One row (track) of the grid
+    inline constexpr int trackHeaderWidth  = 150;   ///< Track names down the left
+    inline constexpr int columnHeaderHeight = 36;   ///< Column play buttons along the top
+    inline constexpr int laneHeight        = 56;
 
     /** A palette for new tracks, so each gets a recognisable colour. */
     inline juce::Colour trackColour (int index)

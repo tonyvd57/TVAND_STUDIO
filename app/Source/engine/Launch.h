@@ -25,7 +25,8 @@ namespace launch
     /** Stops the clip at the next quantise point. */
     void stopClip (te::Clip&);
 
-    /** Launches every filled cell in the scene and stops tracks whose cell is empty. */
+    /** Launches every filled cell in the scene (column) and stops tracks whose
+        cell is empty. Cells that a chain hands over to are left to the chain. */
     void launchScene (te::Scene&);
 
     /** Stops whatever is playing or queued on the track. */
