@@ -21,6 +21,13 @@ namespace
     constexpr double priorWidth = 1.0;           // its width in octaves
     constexpr double tightness = 100.0;          // how hard the tracker holds the tempo
     constexpr int numBands = 40;
+    // The "low" curve covers only the kick and bass register. 150 Hz keeps the
+    // low strings of a strummed guitar out of it, which matters for the bar
+    // line: on a boom-chick rhythm the bass note marks the beat and the strum
+    // the off-beat. Measured on an annotated country clip and a rendered
+    // drums/bass/guitar/piano mix (see app/Tests).
+    constexpr double lowBandTopHz = 150.0;
+    constexpr float lowWeight = 1.0f;            // how much extra the low bands count when tracking
 
     bool aborted (const std::function<bool()>& shouldAbort)
     {
@@ -31,6 +38,7 @@ namespace
     struct OnsetCurves
     {
         std::vector<float> all, low;
+        std::vector<float> level;       ///< Frame level in dB, to tell silence from music
         double frameRate = 0.0;
     };
 
@@ -55,7 +63,7 @@ namespace
                 edges.push_back (40.0 * std::pow (top / 40.0, (double) b / numBands));
 
             for (int b = 0; b < numBands; ++b)
-                if (edges[(size_t) b] < 200.0)
+                if (edges[(size_t) b] < lowBandTopHz)
                     numLowBands = b + 1;
 
             for (size_t bin = 1; bin < bandOfBin.size(); ++bin)
@@ -79,6 +87,7 @@ namespace
         const int numFrames = (numSamples - fftSize) / hopSize + 1;
         out.all.reserve ((size_t) numFrames);
         out.low.reserve ((size_t) numFrames);
+        out.level.reserve ((size_t) numFrames);
 
         for (int f = 0; f < numFrames; ++f)
         {
@@ -96,10 +105,12 @@ namespace
                 if (bandOfBin[bin] >= 0)
                     bandEnergy[(size_t) bandOfBin[bin]] += frame[bin] * frame[bin];
 
-            float flux = 0.0f, lowFlux = 0.0f;
+            float flux = 0.0f, lowFlux = 0.0f, power = 0.0f;
 
             for (int b = 0; b < numBands; ++b)
             {
+                power += bandEnergy[(size_t) b];
+
                 // Log compression makes quiet and loud passages count alike
                 const float e = std::log1p (1000.0f * bandEnergy[(size_t) b]);
                 const float rise = std::max (0.0f, e - previous[(size_t) b]);
@@ -113,6 +124,7 @@ namespace
 
             out.all.push_back (flux);
             out.low.push_back (lowFlux);
+            out.level.push_back (10.0f * std::log10 (power + 1e-12f));
         }
 
         return out;
@@ -157,7 +169,7 @@ namespace
         return bestLag;
     }
 
-    std::vector<int> trackBeats (const std::vector<float>& onset, double period)
+    std::vector<int> trackBeats (const std::vector<float>& onset, const std::vector<float>& level, double period)
     {
         const int n = (int) onset.size();
 
@@ -246,14 +258,20 @@ namespace
 
         std::reverse (frames.begin(), frames.end());
 
-        // Drop beats in silence at the start and end (count-in gaps, fade tails)
+        // Drop beats in silence at the start and end (count-in gaps, fade
+        // tails): a beat is in silence when the frame is far below the
+        // recording's peak level, or when nothing starts there.
         const float strongest = *std::max_element (local.begin(), local.end());
-        const float quiet = 0.05f * strongest;
+        const float quiet = 0.1f * strongest;
+        const float loudest = *std::max_element (level.begin(), level.end());
+        const float silent = loudest - 35.0f;
 
-        while (! frames.empty() && local[(size_t) frames.front()] < quiet)
+        auto inSilence = [&] (int f) { return local[(size_t) f] < quiet || level[(size_t) f] < silent; };
+
+        while (! frames.empty() && inSilence (frames.front()))
             frames.erase (frames.begin());
 
-        while (! frames.empty() && local[(size_t) frames.back()] < quiet)
+        while (! frames.empty() && inSilence (frames.back()))
             frames.pop_back();
 
         return frames;
@@ -284,7 +302,7 @@ namespace
             double score = 0.0;
 
             for (size_t i = (size_t) phase; i < beatFrames.size(); i += (size_t) beatsPerBar)
-                score += strengthAt (onsets.all, beatFrames[i]) + 2.0f * strengthAt (onsets.low, beatFrames[i]);
+                score += strengthAt (onsets.low, beatFrames[i]);
 
             if (score > bestScore)
             {
@@ -354,8 +372,15 @@ Analysis analyse (const float* mono, int numSamples, double sampleRate, int beat
             v = (float) (v / sd);
     }
 
+    // Track on a mix that leans on the low end: in a busy arrangement the
+    // kick and bass sit on the beat while strums and hats fill the off-beats
+    std::vector<float> weighted (onsets.all.size());
+
+    for (size_t i = 0; i < weighted.size(); ++i)
+        weighted[i] = onsets.all[i] + lowWeight * onsets.low[i];
+
     const double period = estimatePeriod (onsets.all, onsets.frameRate);
-    const auto frames = trackBeats (onsets.all, period);
+    const auto frames = trackBeats (weighted, onsets.level, period);
 
     if (frames.size() < 2 || aborted (shouldAbort))
         return result;
