@@ -12,6 +12,17 @@ public:
         stopButton.setButtonText (juce::String::charToString (0x25A0));   // filled square
         stopButton.setTooltip ("Stop this track");
         stopButton.onClick = [this] { launch::stopTrack (track); };
+
+        addAndMakeVisible (muteButton);
+        muteButton.setTooltip ("Mute this track");
+        muteButton.setColour (juce::TextButton::buttonOnColourId, theme::playQueued);
+        muteButton.setColour (juce::TextButton::textColourOnId, theme::outline);
+        muteButton.setToggleState (track.isMuted (false), juce::dontSendNotification);
+        muteButton.onClick = [this]
+        {
+            track.setMute (! track.isMuted (false));
+            muteButton.setToggleState (track.isMuted (false), juce::dontSendNotification);
+        };
     }
 
     void paint (juce::Graphics& g) override
@@ -25,12 +36,15 @@ public:
 
         g.setColour (theme::text);
         g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
-        g.drawFittedText (track.getName(), r.reduced (6, 2).withTrimmedRight (26), juce::Justification::centredLeft, 2);
+        g.drawFittedText (track.getName(), r.reduced (6, 2).withTrimmedRight (50), juce::Justification::centredLeft, 2);
     }
 
     void resized() override
     {
-        stopButton.setBounds (getLocalBounds().reduced (4).removeFromRight (22).withSizeKeepingCentre (22, 22));
+        auto r = getLocalBounds().reduced (4);
+        stopButton.setBounds (r.removeFromRight (22).withSizeKeepingCentre (22, 22));
+        r.removeFromRight (2);
+        muteButton.setBounds (r.removeFromRight (22).withSizeKeepingCentre (22, 22));
     }
 
     void mouseDown (const juce::MouseEvent& e) override
@@ -69,6 +83,7 @@ public:
 private:
     te::AudioTrack& track;
     juce::TextButton stopButton;
+    juce::TextButton muteButton { "M" };
 };
 
 //==============================================================================
@@ -140,8 +155,8 @@ private:
 };
 
 //==============================================================================
-GridView::GridView (te::Edit& e)
-    : edit (e)
+GridView::GridView (te::Edit& e, StemExtractor& s)
+    : edit (e), stemExtractor (s)
 {
     addAndMakeVisible (stopAllButton);
     stopAllButton.setTooltip ("Stop all cells");
@@ -241,7 +256,11 @@ void GridView::rebuild()
 
         for (int col = 0; col < numScenes; ++col)
             if (auto slot = slots[col])
-                addAndMakeVisible (cells.add (new CellComponent (*slot)));
+            {
+                auto cell = cells.add (new CellComponent (*slot, stemExtractor));
+                cell->onChop = [this] (te::WaveAudioClip& clip) { if (onChopCell) onChopCell (clip); };
+                addAndMakeVisible (cell);
+            }
     }
 
     setSize (getPreferredBounds().getWidth(), getPreferredBounds().getHeight());

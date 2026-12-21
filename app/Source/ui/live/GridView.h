@@ -3,6 +3,8 @@
 #include <JuceHeader.h>
 #include "CellComponent.h"
 
+class StemExtractor;
+
 namespace te = tracktion;
 
 /**
@@ -21,7 +23,7 @@ class GridView : public juce::Component,
                  private juce::AsyncUpdater
 {
 public:
-    explicit GridView (te::Edit&);
+    GridView (te::Edit&, StemExtractor&);
     ~GridView() override;
 
     void paint (juce::Graphics&) override;
@@ -30,8 +32,12 @@ public:
     /** The size the grid wants, for the viewport around it. */
     juce::Rectangle<int> getPreferredBounds() const;
 
+    /** Called when the user wants to cut a cell up in the song strip. */
+    std::function<void (te::WaveAudioClip&)> onChopCell;
+
 private:
     te::Edit& edit;
+    StemExtractor& stemExtractor;
 
     class TrackHeader;
     class SceneButton;

@@ -2,10 +2,11 @@
 #include "engine/ClipLoader.h"
 #include "engine/Launch.h"
 #include "engine/SliceChain.h"
+#include "engine/StemExtractor.h"
 #include "ui/Theme.h"
 
-CellComponent::CellComponent (te::ClipSlot& s)
-    : slot (s)
+CellComponent::CellComponent (te::ClipSlot& s, StemExtractor& e)
+    : slot (s), stemExtractor (e)
 {
     setRepaintsOnMouseActivity (true);
     startTimerHz (20);
@@ -58,6 +59,11 @@ void CellComponent::paint (juce::Graphics& g)
         else if (launch::isPlaying (*lh))       { edge = theme::playing;    edgeWidth = 2.0f; fill = trackColour.withMultipliedBrightness (0.85f); }
     }
 
+    const bool muted = clip->isMuted();
+
+    if (muted)
+        fill = fill.withMultipliedSaturation (0.35f).withMultipliedBrightness (0.6f);
+
     if (dragOver)
         fill = theme::accent.withAlpha (0.5f);
 
@@ -104,9 +110,11 @@ void CellComponent::paint (juce::Graphics& g)
     {
         g.setColour (theme::text.withAlpha (0.7f));
         g.setFont (10.5f);
-        auto info = juce::String (cliploader::getLoopBars (*wc)) + " bar"
-                    + (cliploader::getLoopBars (*wc) == 1 ? "" : "s")
-                    + "  " + juce::String (cliploader::getSourceBpm (*wc), 1) + " bpm";
+        auto info = stemExtractor.isWaitingOrRunning (clip->itemID)
+                        ? juce::String ("extracting stems...")
+                        : (muted ? "muted  " : "") + juce::String (cliploader::getLoopBars (*wc)) + " bar"
+                              + (cliploader::getLoopBars (*wc) == 1 ? "" : "s")
+                              + (muted ? juce::String() : "  " + juce::String (cliploader::getSourceBpm (*wc), 1) + " bpm");
         g.drawText (info, r.reduced (6.0f, 4.0f).toNearestInt().withTrimmedTop (16).withTrimmedBottom (4),
                     juce::Justification::bottomLeft);
     }
@@ -165,10 +173,97 @@ void CellComponent::showMenu()
 
         m.addSubMenu ("Loop length", loopMenu);
         m.addSeparator();
+        addStemItems (m, *wc);
+        m.addSeparator();
         m.addItem ("Clear cell", [safeThis] { if (safeThis) safeThis->clearCell(); });
     }
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+}
+
+void CellComponent::addStemItems (juce::PopupMenu& m, te::WaveAudioClip& clip)
+{
+    auto safeThis = juce::Component::SafePointer<CellComponent> (this);
+
+    if (! stems::isStem (clip))
+    {
+        m.addItem ("Extract stems (drums, bass, melodic, vocals)", ! stemExtractor.isWaitingOrRunning (clip.itemID), false,
+                   [safeThis] { if (safeThis) safeThis->extractStems (false); });
+        m.addItem ("Extract stems from every cell in this row",
+                   [safeThis] { if (safeThis) safeThis->extractStems (true); });
+    }
+
+    if (! stems::getStemsOf (clip).empty())
+    {
+        const bool muted = clip.isMuted();
+        m.addItem (muted ? "Hear this master instead of its stems" : "Hear the stems instead of this master",
+                   [safeThis, muted]
+                   {
+                       if (safeThis)
+                           if (auto c = safeThis->getWaveClip())
+                               stems::hearMaster (*c, muted);
+                   });
+    }
+
+    m.addItem ("Mute", true, clip.isMuted(), [safeThis]
+    {
+        if (safeThis)
+            if (auto c = safeThis->getWaveClip())
+                c->setMuted (! c->isMuted());
+    });
+
+    // The strip cuts up whole files, so a cell that plays part of a longer recording doesn't
+    // fit it. A stem's file is only a fraction of a second longer than its cell.
+    const double fileSeconds = te::AudioFile (clip.edit.engine, clip.getSourceFileReference().getFile()).getInfo().getLengthInSeconds();
+    const double cellSeconds = clip.getLoopRangeBeats().getLength().inBeats() * 60.0 / juce::jmax (1.0, cliploader::getSourceBpm (clip));
+
+    if (std::abs (fileSeconds - cellSeconds) < 0.75)
+        m.addItem ("Chop this cell...", [safeThis]
+        {
+            if (safeThis && safeThis->onChop)
+                if (auto c = safeThis->getWaveClip())
+                    safeThis->onChop (*c);
+        });
+}
+
+void CellComponent::extractStems (bool wholeRow)
+{
+    // The song may change or the grid may be rebuilt before the question is answered
+    auto safeThis = juce::Component::SafePointer<CellComponent> (this);
+
+    auto start = [safeThis, wholeRow]
+    {
+        if (safeThis == nullptr)
+            return;
+
+        if (! wholeRow)
+        {
+            if (auto c = safeThis->getWaveClip())
+                safeThis->stemExtractor.extract (*c);
+
+            return;
+        }
+
+        if (auto track = dynamic_cast<te::AudioTrack*> (&safeThis->slot.track))
+            for (auto s : track->getClipSlotList().getClipSlots())
+                if (auto c = dynamic_cast<te::WaveAudioClip*> (s->getClip()))
+                    if (! stems::isStem (*c) && stems::getStemsOf (*c).empty())
+                        safeThis->stemExtractor.extract (*c);
+    };
+
+    if (stemtools::isReady() || stemExtractor.isBusy())
+    {
+        start();
+        return;
+    }
+
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Set up stem extraction?",
+                                        "The first time, TVAND Studio has to download the program that splits audio "
+                                        "into stems. It is about 350 MB and takes about 1 GB on your C: drive. This "
+                                        "happens once, and you can keep working meanwhile. Your audio stays on this PC.\n\n"
+                                        "Your stems follow automatically when it's ready.",
+                                        "Set up", "Not now", this,
+                                        juce::ModalCallbackFunction::create ([start] (int result) { if (result != 0) start(); }));
 }
 
 void CellComponent::chooseFile()
