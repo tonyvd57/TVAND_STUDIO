@@ -92,11 +92,18 @@ int main (int argc, char** argv)
         failures += ! check ("all bar lines within 40 ms", result.ok() && worst < 0.04);
     }
 
+    // Files on the command line are analysed and their beats printed, one per
+    // line as "seconds position-in-bar", the same layout as .beats annotation
+    // files, so a script can score them against a reference.
     for (int i = 1; i < argc; ++i)
     {
         auto result = beats::analyseFile (juce::File::getCurrentWorkingDirectory().getChildFile (argv[i]));
         std::printf ("%s: %.2f bpm, %d beats, first bar at %.3f s\n", argv[i], result.bpm, (int) result.beatTimes.size(),
                      result.ok() ? result.beatTimes[(size_t) result.downbeat] : -1.0);
+
+        for (int b = 0; b < (int) result.beatTimes.size(); ++b)
+            std::printf ("BEAT %.4f %d\n", result.beatTimes[(size_t) b],
+                         ((b - result.downbeat) % result.beatsPerBar + result.beatsPerBar) % result.beatsPerBar + 1);
     }
 
     std::printf ("%d failure(s)\n", failures);
