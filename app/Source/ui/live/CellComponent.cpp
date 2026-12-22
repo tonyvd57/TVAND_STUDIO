@@ -1,12 +1,14 @@
 #include "CellComponent.h"
 #include "engine/ClipLoader.h"
 #include "engine/Launch.h"
+#include "engine/LibraryAnalyser.h"
 #include "engine/SliceChain.h"
 #include "engine/StemExtractor.h"
 #include "ui/Theme.h"
+#include "LibrarySearch.h"
 
-CellComponent::CellComponent (te::ClipSlot& s, StemExtractor& e)
-    : slot (s), stemExtractor (e)
+CellComponent::CellComponent (te::ClipSlot& s, StemExtractor& e, Library& l, LibraryAnalyser& a)
+    : slot (s), stemExtractor (e), library (l), analyser (a)
 {
     setRepaintsOnMouseActivity (true);
     startTimerHz (20);
@@ -21,7 +23,55 @@ te::WaveAudioClip* CellComponent::getWaveClip()
 
 void CellComponent::timerCallback()
 {
+    if (--ticksUntilAnnotation < 0)
+    {
+        ticksUntilAnnotation = 10;
+        updateAnnotation();
+    }
+
     repaint();
+}
+
+void CellComponent::updateAnnotation()
+{
+    annotation.clear();
+    auto clip = getWaveClip();
+
+    if (clip == nullptr)
+        return;
+
+    const auto part = Library::getPart (*clip);
+
+    if (analyser.isWaitingOrRunning (part))
+    {
+        annotation = "listening...";
+    }
+    else if (auto entry = library.find (part))
+    {
+        annotation = juce::String (entry->loopScore) + "/5";
+
+        if (entry->genre.isNotEmpty())
+            annotation << "  " << entry->genre;
+
+        if (! entry->instruments.isEmpty())
+            annotation << ": " << entry->instruments.joinIntoString (", ");
+    }
+}
+
+juce::String CellComponent::getTooltip()
+{
+    auto clip = getWaveClip();
+    auto entry = clip != nullptr ? library.find (Library::getPart (*clip)) : nullptr;
+
+    if (entry == nullptr)
+        return {};
+
+    juce::StringArray lines;
+    lines.add ("Loop score: " + juce::String (entry->loopScore) + " of 5"
+                 + (entry->loopNotes.isEmpty() ? juce::String() : " (" + entry->loopNotes.joinIntoString (", ").toLowerCase() + ")"));
+    lines.add ("Instruments: " + (entry->instruments.isEmpty() ? juce::String ("not sure") : entry->instruments.joinIntoString (", ")));
+    lines.add ("Genre: " + entry->genre + (entry->styles.isEmpty() ? juce::String() : " (" + entry->styles.joinIntoString (", ") + ")"));
+    return lines.joinIntoString ("\n");
 }
 
 void CellComponent::paint (juce::Graphics& g)
@@ -115,6 +165,7 @@ void CellComponent::paint (juce::Graphics& g)
                         : (muted ? "muted  " : "") + juce::String (cliploader::getLoopBars (*wc)) + " bar"
                               + (cliploader::getLoopBars (*wc) == 1 ? "" : "s")
                               + (muted ? juce::String() : "  " + juce::String (cliploader::getSourceBpm (*wc), 1) + " bpm");
+        g.drawText (annotation, r.reduced (6.0f, 0.0f).withTop (r.getY() + 19.0f).withHeight (13.0f), juce::Justification::centredLeft);
         g.drawText (info, r.reduced (6.0f, 4.0f).toNearestInt().withTrimmedTop (16).withTrimmedBottom (4),
                     juce::Justification::bottomLeft);
     }
@@ -157,7 +208,7 @@ void CellComponent::showMenu()
     auto safeThis = juce::Component::SafePointer<CellComponent> (this);
 
     m.addItem ("Load audio file...", [safeThis] { if (safeThis) safeThis->chooseFile(); });
-    m.addItem ("Search library...", false, false, [] {});   // phase 2
+    m.addItem ("Search library...", [safeThis] { if (safeThis) safeThis->searchLibrary(); });
 
     if (auto wc = getWaveClip())
     {
@@ -188,10 +239,74 @@ void CellComponent::showMenu()
         m.addSeparator();
         addStemItems (m, *wc);
         m.addSeparator();
+        addLibraryItems (m);
+        m.addSeparator();
         m.addItem ("Clear cell", [safeThis] { if (safeThis) safeThis->clearCell(); });
     }
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+}
+
+void CellComponent::addLibraryItems (juce::PopupMenu& m)
+{
+    auto safeThis = juce::Component::SafePointer<CellComponent> (this);
+    const auto part = Library::getPart (*getWaveClip());
+
+    m.addItem (library.find (part) != nullptr ? "Analyse this cell again" : "Analyse this cell (loop score, instruments, genre)",
+               ! analyser.isWaitingOrRunning (part), false, [safeThis] { if (safeThis) safeThis->analyse (false); });
+    m.addItem ("Analyse every new cell in the song", [safeThis] { if (safeThis) safeThis->analyse (true); });
+}
+
+void CellComponent::searchLibrary()
+{
+    LibrarySearch::show (library, [safeThis = juce::Component::SafePointer<CellComponent> (this)] (const Library::Entry& entry)
+    {
+        if (safeThis != nullptr && Library::load (entry, safeThis->slot) == nullptr)
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't load \"" + entry.name + "\"",
+                                                    "Its audio is no longer at " + entry.source.file.getFullPathName()
+                                                        + (entry.audio != juce::File() ? " or in the library." : "."));
+    });
+}
+
+void CellComponent::analyse (bool wholeSong)
+{
+    auto safeThis = juce::Component::SafePointer<CellComponent> (this);
+
+    auto start = [safeThis, wholeSong]
+    {
+        if (safeThis == nullptr)
+            return;
+
+        auto& a = safeThis->analyser;
+
+        if (! wholeSong)
+        {
+            if (auto c = safeThis->getWaveClip())
+                a.analyse (*c);
+
+            return;
+        }
+
+        for (auto track : te::getAudioTracks (safeThis->slot.edit))
+            for (auto s : track->getClipSlotList().getClipSlots())
+                if (auto c = dynamic_cast<te::WaveAudioClip*> (s->getClip()))
+                    if (safeThis->library.find (Library::getPart (*c)) == nullptr)
+                        a.analyse (*c);
+    };
+
+    if (analyser.isSetUp())
+    {
+        start();
+        return;
+    }
+
+    juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Set up the analysis?",
+                                        "The first time, TVAND Studio has to download the program that listens to your cells. "
+                                        "It is about 90 MB and takes about 250 MB on your C: drive. This happens once, and "
+                                        "you can keep working meanwhile. Your audio stays on this PC.\n\n"
+                                        "Your cells are analysed automatically when it's ready.",
+                                        "Set up", "Not now", this,
+                                        juce::ModalCallbackFunction::create ([start] (int result) { if (result != 0) start(); }));
 }
 
 void CellComponent::addStemItems (juce::PopupMenu& m, te::WaveAudioClip& clip)

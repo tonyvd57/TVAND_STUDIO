@@ -1,0 +1,5 @@
+# What the library's analyser needs. requirements_library.txt is the locked Windows
+# version of this list; regenerate it with
+#   uv pip compile library/requirements_library.in -o library/requirements_library.txt --python-platform x86_64-pc-windows-msvc --python-version 3.12 --generate-hashes
+onnxruntime==1.32.0
+numpy==2.5.5

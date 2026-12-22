@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "LibraryAnalyser.h"
 #include "SliceChain.h"
 #include "StemExtractor.h"
 
@@ -22,6 +23,8 @@ public:
     te::Engine& getEngine()         { return engine; }
     te::Edit& getEdit()             { return *edit; }
     StemExtractor& getStems()       { return *stemExtractor; }
+    Library& getLibrary()           { return library; }
+    LibraryAnalyser& getAnalyser()  { return analyser; }
 
     /** Starts a fresh song: 8 tracks, 8 scenes, 120 BPM, saved under Documents/TVAND Studio. */
     void newSong();
@@ -48,6 +51,10 @@ private:
     std::unique_ptr<te::Edit> edit;
     std::unique_ptr<SliceSequencer> sequencer;   ///< Plays chained sections one after another
     std::unique_ptr<StemExtractor> stemExtractor;
+
+    // Shared by all songs
+    Library library { getSongsFolder().getChildFile ("Library") };
+    LibraryAnalyser analyser { library };
 
     void setUpDefaultSong();
     void installEdit (std::unique_ptr<te::Edit>);

@@ -36,6 +36,11 @@ analysis service (beat tracking, chords, audio-to-MIDI) joins in phase 2.
   instrument. **Extract every instrument** looks for 12 different instruments
   instead, on a PC with an NVIDIA graphics card. See
   [Extracting stems](#extracting-stems).
+- Library: right-click a cell and choose **Analyse this cell** to get a loop score
+  from 1 to 5, the instruments in it and its genre. The cell is filed in a library
+  that **Search library...** finds it in again, from any cell and in any song. The
+  library is a folder of notes that [Obsidian](https://obsidian.md) can open. See
+  [The library](#the-library).
 - Tracks view of the same song: one lane per track with the playing cell, its
   progress and a level meter. `Tab` switches views, `Space` starts and stops.
 - Songs save as `.tvand` files under `Documents\TVAND Studio`.
@@ -174,6 +179,56 @@ for example), install `stems/requirements.in` in it and set the environment
 variable `TVAND_STEMS_PYTHON` to its python. For DeFormer, run
 `stems/stems.py --home <the stems folder> --engine deformer download` with it too.
 
+## The library
+
+Right-click a cell:
+
+- **Analyse this cell** listens to it and files it. **Analyse every new cell in the
+  song** does that for all cells that aren't in the library yet. The first time, the
+  app asks to download the analyser (about 90 MB; it keeps about 250 MB on the
+  drive).
+- The result appears on the cell, such as `4/5  Rock: Drums, Bass`. Hold the mouse
+  still over the cell for the rest, including why the score isn't higher.
+- **Search library...** also works on an empty cell. Type words such as
+  `guitar rock`, pick a minimum score if you like, and double-click a result to load
+  it into that cell. It is stretched to the tempo of the song.
+
+### What the results mean
+
+- **Loop score.** This one is measured. A cell starts at 5 and loses points when the beat
+  stumbles where it repeats, it isn't a whole number of bars (bars of 4 beats), it starts off the beat, a sound is
+  cut off at the end, its start and end differ in loudness, or it is long for a loop. It
+  says how smoothly a cell repeats, not how good the music is.
+- **Genre and styles** come from
+  [Discogs-EffNet](https://essentia.upf.edu/models.html), a model that knows 400
+  styles. A stem gets the genre of the cell it was split from, because a bass line by
+  itself says little about a genre.
+- **Instruments** come from a small classifier on top of the same model, which knows
+  19 of them. It only names what it is fairly sure of, so quiet instruments in a full
+  mix are often missing. A stem that was already named by the extraction keeps that
+  name. The most reliable way to know what is in a mix is to extract its stems.
+
+### Opening it in Obsidian
+
+The library is in `Documents\TVAND Studio\Library`. In Obsidian choose **Open folder
+as vault** and pick that folder. Every cell is a note in `Cells` with its results as
+properties and a player for its audio. **All cells** is a table of everything, which
+can be sorted and filtered.
+
+The notes are the only store, so there is nothing to synchronise. Change a score,
+genre or instrument in a note and the app shows and searches your version, and keeps
+it when the cell is analysed again. Delete a note to take the cell out of the library.
+Obsidian isn't required; the search in the app works without it.
+
+Each cell's audio is copied to `Audio` as FLAC, about 2 MB for 10 seconds, so
+that a cell can still be loaded when the original recording has moved. Cells longer
+than a minute aren't copied.
+
+The analyser lives in the same folder as the stem tools,
+`%LOCALAPPDATA%\TVAND Studio\stems`. To remove only the analyser, delete `venv-analyser` and
+`ready-analyser.txt` there. The genre model's licence (CC BY-NC-SA 4.0) allows
+non-commercial use only; the app downloads it during the set-up.
+
 ## Layout
 
 ```
@@ -192,18 +247,25 @@ app/Source/
   engine/BeatDetector.*  Beat, tempo and bar-line detection
   engine/StemTools.*     Sets up and runs the Python helper that splits audio
   engine/StemExtractor.* Queue of cells to split, and where their stems go
-  ui/live/StemStatusBar.* Progress of the extraction
+  engine/Library.*       The notes: reading, writing, searching, loading into a cell
+  engine/LibraryAnalyser.* Queue of cells to analyse
+  engine/BackgroundWork.h What the status bar needs to know about either queue
+  ui/live/LibrarySearch.* The search window
+  ui/live/StemStatusBar.* Progress of the extraction or the analysis
   engine/SliceChain.*    Chained sections: play once, hand over to the next cell
 app/Tests/               Console checks for the beat detector, the hand-over and the stems
 stems/                   The Python helper (stems.py, and deformer_stems.py for DeFormer)
                          and the locked lists of packages
+library/                 The Python helper that analyses cells (analyse.py), its instrument
+                         classifier (instruments.npz) and the script that made that
 ```
 
 To build the checks, configure with `-DTVAND_BUILD_TESTS=ON` and run
 `TVANDBeatTest` (generated drum patterns), `TVANDChainTest <song.wav>`
 (plays a chopped song through the engine offline) and `TVANDStemTest` (puts
 stems into the grid and plays them; runs the real extraction too when
-`TVAND_STEMS_PYTHON` is set).
+`TVAND_STEMS_PYTHON` is set), and `TVANDLibraryTest` (files cells and loads them
+back; runs the real analysis too when that variable is set).
 
 Both views read and write the same `te::Edit`, which is also what the Multitrack
 timeline (phase 3) will show.

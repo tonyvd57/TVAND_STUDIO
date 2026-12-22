@@ -3,7 +3,9 @@
 #include <JuceHeader.h>
 #include "CellComponent.h"
 
+class LibraryAnalyser;
 class StemExtractor;
+class Library;
 
 namespace te = tracktion;
 
@@ -23,7 +25,7 @@ class GridView : public juce::Component,
                  private juce::AsyncUpdater
 {
 public:
-    GridView (te::Edit&, StemExtractor&);
+    GridView (te::Edit&, StemExtractor&, Library&, LibraryAnalyser&);
     ~GridView() override;
 
     void paint (juce::Graphics&) override;
@@ -38,6 +40,8 @@ public:
 private:
     te::Edit& edit;
     StemExtractor& stemExtractor;
+    Library& library;
+    LibraryAnalyser& analyser;
 
     class TrackHeader;
     class SceneButton;

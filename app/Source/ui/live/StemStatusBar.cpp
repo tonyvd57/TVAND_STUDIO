@@ -1,30 +1,30 @@
 #include "StemStatusBar.h"
 #include "ui/Theme.h"
 
-StemStatusBar::StemStatusBar (StemExtractor& e)
-    : extractor (e)
+StemStatusBar::StemStatusBar (BackgroundWork& w, const juce::String& errorTitle)
+    : work (w)
 {
     addAndMakeVisible (cancelButton);
-    cancelButton.onClick = [this] { extractor.cancel(); };
+    cancelButton.onClick = [this] { work.cancel(); };
 
-    extractor.addChangeListener (this);
-    extractor.onError = [] (const juce::String& message)
+    work.addChangeListener (this);
+    work.onError = [errorTitle] (const juce::String& message)
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Couldn't extract stems", message);
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, errorTitle, message);
     };
 }
 
 StemStatusBar::~StemStatusBar()
 {
-    extractor.onError = nullptr;
-    extractor.removeChangeListener (this);
+    work.onError = nullptr;
+    work.removeChangeListener (this);
 }
 
 void StemStatusBar::changeListenerCallback (juce::ChangeBroadcaster*)
 {
-    if (isVisible() != extractor.isBusy())
+    if (isVisible() != work.isBusy())
     {
-        setVisible (extractor.isBusy());
+        setVisible (work.isBusy());
 
         if (onShowOrHide)
             onShowOrHide();
@@ -48,9 +48,9 @@ void StemStatusBar::paint (juce::Graphics& g)
     g.setColour (theme::outline);
     g.fillRoundedRectangle (bar, 3.0f);
     g.setColour (theme::accent);
-    g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) juce::jlimit (0.0, 1.0, extractor.getProgress())), 3.0f);
+    g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) juce::jlimit (0.0, 1.0, work.getProgress())), 3.0f);
 
     g.setColour (theme::text);
     g.setFont (12.5f);
-    g.drawText (extractor.getStatusText(), r.withTrimmedRight (12), juce::Justification::centredLeft);
+    g.drawText (work.getStatusText(), r.withTrimmedRight (12), juce::Justification::centredLeft);
 }
