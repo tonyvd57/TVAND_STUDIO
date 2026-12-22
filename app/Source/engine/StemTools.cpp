@@ -6,17 +6,41 @@
 namespace stemtools
 {
 
-// Change this when requirements.txt or the models change, so that an existing
-// installation is brought up to date the next time stems are used.
-static constexpr const char* installVersion = "1";
+/** What differs between the engines' installations. */
+struct Installation
+{
+    // Change this when the requirements or the models change, so that an existing
+    // installation is brought up to date the next time stems are used.
+    const char* version;
+
+    const char* option;             // what stems.py calls the engine
+    const char* venv;               // its folder of Python packages
+    const char* readyMarker;
+    const char* displayName;
+    juce::int64 spaceNeeded;        // while installing
+    const char* spaceText;
+};
+
+static const Installation& getInstallation (Engine engine)
+{
+    static constexpr juce::int64 megabyte = 1024 * 1024;
+    static const Installation demucs   { "1", "demucs", "venv", "ready.txt", "Demucs", 2500 * megabyte,
+                                         "The set-up needs 2.5 GB while it runs, and keeps about 1 GB." };
+    static const Installation deformer { "1", "deformer", "venv-deformer", "ready-deformer.txt", "DeFormer", 4500 * megabyte,
+                                         "The set-up needs 4.5 GB while it runs, and keeps about 3.5 GB." };
+
+    return engine == Engine::deformer ? deformer : demucs;
+}
 
 // uv installs Python and the packages. This is its official Windows build from PyPI.
 static constexpr const char* uvUrl = "https://files.pythonhosted.org/packages/bf/58/06a44d31faa6c149eb8ff52b5f8788a1a7ab49a99600d648c49c96d0f53d/uv-0.14.0-py3-none-win_amd64.whl";
 static constexpr const char* uvSha256 = "bf2aa77b0798ddc74520593c4a89f37deca603761eec08a792587a934f42ecb3";
 static constexpr const char* pythonVersion = "3.12";
-static constexpr juce::int64 spaceNeeded = 2500ll * 1024 * 1024;
 
-/** For development: use this Python, with Demucs already in it, instead of the app's own. */
+// The first NVIDIA driver that works with the CUDA 13 libraries in requirements_deformer.txt
+static constexpr int oldestDriver = 580;
+
+/** For development: use this Python, with the engines already in it, instead of the app's own. */
 static juce::String getPythonOverride()
 {
     return juce::SystemStats::getEnvironmentVariable ("TVAND_STEMS_PYTHON", {});
@@ -32,26 +56,35 @@ juce::File getHomeFolder()
     return base.getChildFile ("TVAND Studio").getChildFile ("stems");
 }
 
-static juce::File getReadyMarker()      { return getHomeFolder().getChildFile ("ready.txt"); }
+static juce::File getReadyMarker (Engine engine)
+{
+    return getHomeFolder().getChildFile (getInstallation (engine).readyMarker);
+}
 
-static juce::File getPython()
+static juce::File getVenv (Engine engine)
+{
+    return getHomeFolder().getChildFile (getInstallation (engine).venv);
+}
+
+static juce::File getPython (Engine engine)
 {
     if (const auto override = getPythonOverride(); override.isNotEmpty())
         return juce::File (override);
 
    #if JUCE_WINDOWS
-    return getHomeFolder().getChildFile ("venv/Scripts/python.exe");
+    return getVenv (engine).getChildFile ("Scripts/python.exe");
    #else
-    return getHomeFolder().getChildFile ("venv/bin/python");
+    return getVenv (engine).getChildFile ("bin/python");
    #endif
 }
 
-bool isReady()
+bool isReady (Engine engine)
 {
     if (getPythonOverride().isNotEmpty())
-        return true;
+        return engine == Engine::demucs || getHomeFolder().getChildFile ("deformer/deformer_s.pt").existsAsFile();
 
-    return getReadyMarker().loadFileAsString().trim() == installVersion && getPython().existsAsFile();
+    return getReadyMarker (engine).loadFileAsString().trim() == getInstallation (engine).version
+        && getPython (engine).existsAsFile();
 }
 
 //==============================================================================
@@ -139,18 +172,20 @@ static juce::Result run (const juce::StringArray& command, const ShouldStop& sho
 }
 
 /** Runs stems.py, turning its ERROR line into the result. */
-static juce::Result runHelper (const juce::StringArray& args, const ShouldStop& shouldStop,
+static juce::Result runHelper (Engine engine, const juce::StringArray& args, const ShouldStop& shouldStop,
                                const std::function<void (const juce::String& word, const juce::String& rest)>& onMessage)
 {
-    // Written out every time, so the script always matches this version of the app
+    // Written out every time, so the scripts always match this version of the app
     const auto script = getHomeFolder().getChildFile ("stems.py");
 
     if (! getHomeFolder().createDirectory()
-        || ! script.replaceWithData (StemFiles::stems_py, (size_t) StemFiles::stems_pySize))
+        || ! script.replaceWithData (StemFiles::stems_py, (size_t) StemFiles::stems_pySize)
+        || ! script.getSiblingFile ("deformer_stems.py").replaceWithData (StemFiles::deformer_stems_py,
+                                                                          (size_t) StemFiles::deformer_stems_pySize))
         return juce::Result::fail ("Couldn't write to " + getHomeFolder().getFullPathName());
 
-    juce::StringArray command { getPython().getFullPathName(), "-I", "-u", "-X", "utf8", script.getFullPathName(),
-                                "--home", getHomeFolder().getFullPathName() };
+    juce::StringArray command { getPython (engine).getFullPathName(), "-I", "-u", "-X", "utf8", script.getFullPathName(),
+                                "--home", getHomeFolder().getFullPathName(), "--engine", getInstallation (engine).option };
     command.addArray (args);
 
     juce::String error;
@@ -231,18 +266,49 @@ static juce::Result downloadUv (const juce::File& uv, const OnProgress& onProgre
     return juce::Result::fail ("Couldn't unpack the installer into " + uv.getParentDirectory().getFullPathName());
 }
 
-juce::Result setUp (const OnProgress& onProgress, const ShouldStop& shouldStop)
+/** Looks for an NVIDIA card before anything is downloaded. nvidia-smi comes with its driver. */
+static juce::Result checkGraphicsCard (const ShouldStop& shouldStop)
 {
+    const auto smi = juce::File::getSpecialLocation (juce::File::windowsSystemDirectory).getChildFile ("nvidia-smi.exe");
+    juce::String driver;
+
+    const auto r = run ({ smi.getFullPathName(), "--query-gpu=driver_version", "--format=csv,noheader" }, shouldStop,
+                        [&] (const juce::String& line) { if (driver.isEmpty()) driver = line; });
+
+    if (shouldStop())
+        return juce::Result::fail (cancelled);
+
+    if (r.failed() || driver.getIntValue() == 0)
+        return juce::Result::fail ("DeFormer needs an NVIDIA graphics card, and no working NVIDIA driver was found on this PC. "
+                                   "The other way of extracting stems works without one.");
+
+    if (driver.getIntValue() < oldestDriver)
+        return juce::Result::fail ("The NVIDIA driver on this PC is version " + driver + ", and DeFormer needs "
+                                   + juce::String (oldestDriver) + " or newer. Update it with the NVIDIA app or from "
+                                   "nvidia.com/drivers, restart the PC and try again.");
+
+    return juce::Result::ok();
+}
+
+juce::Result setUp (Engine engine, const OnProgress& onProgress, const ShouldStop& shouldStop)
+{
+    const auto& installation = getInstallation (engine);
+    const juce::String name (installation.displayName);
+
+    if (engine == Engine::deformer)
+        if (auto r = checkGraphicsCard (shouldStop); r.failed())
+            return r;
+
     const auto home = getHomeFolder();
 
     if (! home.createDirectory())
         return juce::Result::fail ("Couldn't create " + home.getFullPathName());
 
-    if (const auto space = home.getBytesFreeOnVolume(); space > 0 && space < spaceNeeded)
-        return juce::Result::fail ("There isn't enough free space on this drive. The set-up needs 2.5 GB while it runs, and keeps about 1 GB. Free now: "
+    if (const auto space = home.getBytesFreeOnVolume(); space > 0 && space < installation.spaceNeeded)
+        return juce::Result::fail ("There isn't enough free space on this drive. " + juce::String (installation.spaceText) + " Free now: "
                                    + juce::File::descriptionOfSizeInBytes (space));
 
-    getReadyMarker().deleteFile();
+    getReadyMarker (engine).deleteFile();
 
     const auto uv = home.getChildFile ("uv.exe");
     const auto pythons = home.getChildFile ("python");
@@ -271,28 +337,35 @@ juce::Result setUp (const OnProgress& onProgress, const ShouldStop& shouldStop)
 
     onProgress ("Installing Python", 0.15);
     command = { uv.getFullPathName(), "venv", "--clear", "--python", basePython.getFullPathName(),
-                home.getChildFile ("venv").getFullPathName() };
+                getVenv (engine).getFullPathName() };
     command.addArray (common);
 
     if (auto r = run (command, shouldStop); r.failed())
         return r;
 
-    onProgress ("Downloading Demucs (the longest step)", 0.2);
+    onProgress ("Downloading " + name + " (the longest step)", 0.2);
     const auto requirements = home.getChildFile ("requirements.txt");
+    const bool written = engine == Engine::deformer
+                             ? requirements.replaceWithData (StemFiles::requirements_deformer_txt, (size_t) StemFiles::requirements_deformer_txtSize)
+                             : requirements.replaceWithData (StemFiles::requirements_txt, (size_t) StemFiles::requirements_txtSize);
 
-    if (! requirements.replaceWithData (StemFiles::requirements_txt, (size_t) StemFiles::requirements_txtSize))
+    if (! written)
         return juce::Result::fail ("Couldn't write " + requirements.getFullPathName());
 
     command = { uv.getFullPathName(), "pip", "install", "--require-hashes", "--only-binary", ":all:",
-                "--python", getPython().getFullPathName(), "-r", requirements.getFullPathName() };
+                "--python", getPython (engine).getFullPathName(), "-r", requirements.getFullPathName() };
     command.addArray (common);
+
+    // PyPI only has PyTorch without graphics card support for Windows; this adds PyTorch's own server
+    if (engine == Engine::deformer)
+        command.addArray ({ "--torch-backend", "cu132" });
 
     if (auto r = run (command, shouldStop); r.failed())
         return r;
 
     onProgress ("Downloading the separation models", 0.7);
 
-    if (auto r = runHelper ({ "download" }, shouldStop, [&] (const juce::String& word, const juce::String& rest)
+    if (auto r = runHelper (engine, { "download" }, shouldStop, [&] (const juce::String& word, const juce::String& rest)
                             {
                                 if (word == "PROGRESS")
                                     onProgress ("Downloading the separation models", 0.7 + 0.3 * rest.getDoubleValue());
@@ -302,21 +375,21 @@ juce::Result setUp (const OnProgress& onProgress, const ShouldStop& shouldStop)
 
     cache.deleteRecursively();
 
-    if (! getReadyMarker().replaceWithText (installVersion))
+    if (! getReadyMarker (engine).replaceWithText (installation.version))
         return juce::Result::fail ("Couldn't write to " + home.getFullPathName());
 
     return juce::Result::ok();
 }
 #else
-juce::Result setUp (const OnProgress&, const ShouldStop&)
+juce::Result setUp (Engine, const OnProgress&, const ShouldStop&)
 {
-    return juce::Result::fail ("The automatic set-up is for Windows. Install Demucs in a Python environment and "
+    return juce::Result::fail ("The automatic set-up is for Windows. Install the engine in a Python environment and "
                                "set TVAND_STEMS_PYTHON to its python.");
 }
 #endif
 
 //==============================================================================
-juce::Result separate (const juce::File& wav, juce::int64 start, juce::int64 length, bool keepSilent,
+juce::Result separate (Engine engine, const juce::File& wav, juce::int64 start, juce::int64 length, bool keepSilent,
                        const juce::File& outputFolder, Separation& result,
                        const OnProgress& onProgress, const ShouldStop& shouldStop)
 {
@@ -326,7 +399,9 @@ juce::Result separate (const juce::File& wav, juce::int64 start, juce::int64 len
     if (keepSilent)
         args.add ("--keep-silent");
 
-    const auto r = runHelper (args, shouldStop, [&] (const juce::String& word, const juce::String& rest)
+    result.engine = engine;
+
+    const auto r = runHelper (engine, args, shouldStop, [&] (const juce::String& word, const juce::String& rest)
     {
         if (word == "PROGRESS")
             onProgress ("Extracting stems", rest.getDoubleValue());

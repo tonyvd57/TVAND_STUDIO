@@ -30,7 +30,9 @@ analysis service (beat tracking, chords, audio-to-MIDI) joins in phase 2.
 - Stems: right-click a cell and choose **Extract stems** to split it into drums,
   bass, melodic and vocals. The cell stays where it is as the master, muted, and
   the stems appear in the same column on new rows right below it, one row per
-  instrument. See [Extracting stems](#extracting-stems).
+  instrument. **Extract every instrument** looks for 12 different instruments
+  instead, on a PC with an NVIDIA graphics card. See
+  [Extracting stems](#extracting-stems).
 - Tracks view of the same song: one lane per track with the playing cell, its
   progress and a level meter. `Tab` switches views, `Space` starts and stops.
 - Songs save as `.tvand` files under `Documents\TVAND Studio`.
@@ -98,6 +100,8 @@ Right-click a cell:
 - **Extract stems** splits this cell. **Extract stems from every cell in this
   row** does a whole chopped song, one cell after another; the sections share
   the stem rows and still play in order.
+- **Extract every instrument (DeFormer, slower)** does the same with a model
+  that knows 12 instruments; see [below](#every-instrument-with-deformer).
 - **Hear this master instead of its stems** swaps between the original and the
   stems in that column. **Mute** silences one cell, the **M** button a row.
 - **Chop this cell...** on a stem loads it into the song strip, to be cut into
@@ -122,15 +126,50 @@ There is nothing to install by hand:
 The drive needs 2.5 GB free during the set-up; about 1 GB stays in use.
 
 Everything is in `%LOCALAPPDATA%\TVAND Studio\stems` (a private copy of Python,
-[Demucs](https://github.com/adefossez/demucs) and its models). To remove it or
+[Demucs](https://github.com/adefossez/demucs) and its models, and DeFormer if you
+set that up). To remove it or
 start over, close the app, press Windows+R, paste
 `%LOCALAPPDATA%\TVAND Studio`, press Enter and delete the `stems` folder. The
 extracted audio is in `Documents\TVAND Studio\Stems`; songs refer to those files,
 so keep them.
 
+### Every instrument with DeFormer
+
+[DeFormer](https://github.com/facebookresearch/DeFormer) is a separation model
+from Meta that looks for drums, bass, vocals, piano, keys, acoustic guitar,
+electric guitar, strings, wind, pitched percussion, sitar and sound effects. You
+get a row for each one that really plays in the cell. A row called Other appears
+when a clearly audible part of the cell belongs to none of them.
+
+It needs an NVIDIA graphics card (RTX 20 series or newer), driver 580 or newer,
+and 4.5 GB free on the drive during the set-up. It downloads about 2.3 GB and
+keeps about 3.5 GB. To set it up:
+
+1. Right-click a cell, point at **Extract every instrument (DeFormer, slower)**
+   and click **This cell**.
+2. Click **Set up**. The line above the song strip shows the progress.
+3. When it is ready, the cell is split and the new rows appear.
+
+It is much slower than Demucs: expect minutes for a cell, not seconds. A whole
+row is best left running by itself. When the graphics card runs out of memory,
+close other programs that use it and try again.
+
+You can split the same cell with both engines to compare them. The newest stems
+play and the earlier ones are muted; right-click a cell and use **Mute** to bring
+them back.
+
+In a chopped song, a row whose instrument rests for a section gets a silent cell
+there, so that the row plays on.
+
+DeFormer's licence (CC-BY-NC 4.0) allows non-commercial use only. The app
+downloads it from Meta during the set-up; it isn't part of this repository. To
+remove only DeFormer, delete `venv-deformer`, `deformer` and `ready-deformer.txt`
+from the `stems` folder.
+
 For development on another system, or to use your own Python (with GPU support,
 for example), install `stems/requirements.in` in it and set the environment
-variable `TVAND_STEMS_PYTHON` to its python.
+variable `TVAND_STEMS_PYTHON` to its python. For DeFormer, run
+`stems/stems.py --home <the stems folder> --engine deformer download` with it too.
 
 ## Layout
 
@@ -153,7 +192,8 @@ app/Source/
   ui/live/StemStatusBar.* Progress of the extraction
   engine/SliceChain.*    Chained sections: play once, hand over to the next cell
 app/Tests/               Console checks for the beat detector, the hand-over and the stems
-stems/                   The Python helper and its locked list of packages
+stems/                   The Python helper (stems.py, and deformer_stems.py for DeFormer)
+                         and the locked lists of packages
 ```
 
 To build the checks, configure with `-DTVAND_BUILD_TESTS=ON` and run

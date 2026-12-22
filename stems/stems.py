@@ -1,17 +1,18 @@
-"""Splits a piece of audio into stems with Demucs, for TVAND Studio.
+"""Splits a piece of audio into stems with Demucs or DeFormer, for TVAND Studio.
 
 The app runs this in the background with its own private Python and reads the
 lines it prints:
 
     PROGRESS <0..1>
-    STEM <drums|bass|vocals|other> <file name>     one per stem
-    GUESS <Guitar|Piano|Melodic>                   what the "other" stem sounds like
+    STEM <name> <file name>         one per stem. Demucs: drums, bass, vocals, other.
+                                    DeFormer: its 12 instruments, and "rest" for what is left
+    GUESS <Guitar|Piano|Melodic>    what the "other" stem of Demucs sounds like
     DONE
     ERROR <message>
 
 Usage:
-    stems.py --home DIR download
-    stems.py --home DIR separate IN.wav OUT_DIR --start S --length N [--keep-silent]
+    stems.py --home DIR [--engine demucs|deformer] download
+    stems.py --home DIR [--engine demucs|deformer] separate IN.wav OUT_DIR --start S --length N [--keep-silent]
 
 IN.wav may hold extra audio around the part that is wanted, which gives the
 separation some context at the edges. --start is where the wanted part begins
@@ -93,7 +94,11 @@ def separate(wav, model_name, on_progress):
 def run_separate(args):
     import sphn
     import torch
-    from demucs.audio import convert_audio
+
+    if args.engine == "deformer":
+        from deformer_stems import convert as convert_audio
+    else:
+        from demucs.audio import convert_audio
 
     random.seed(0)      # Demucs shifts the audio by a random amount; keep results repeatable
     data, rate = sphn.read(args.input)
@@ -111,7 +116,23 @@ def run_separate(args):
     if float(wav.abs().max()) < 1e-5:
         raise RuntimeError("This cell is silent, so there is nothing to split.")
 
+    out = Path(args.output)
+    out.mkdir(parents=True, exist_ok=True)
+
+    def save(stems):
+        for name, w in stems.items():
+            write_wav(out / f"{name}.wav", w, out_rate)
+            say("STEM", name, f"{name}.wav")
+
     say("PROGRESS", 0.02)
+
+    if args.engine == "deformer":
+        import deformer_stems
+
+        full = deformer_stems.separate(args.home, wav, lambda p: say("PROGRESS", round(0.05 + 0.93 * p, 3)))
+        save(deformer_stems.pick_instruments({name: cut(w) for name, w in full.items()}, cut(wav), out_rate))
+        return
+
     full = separate(wav, STEM_MODEL, lambda p: say("PROGRESS", round(0.05 + 0.55 * p, 3)))
     stems = {name: cut(w) for name, w in full.items()}
     audible = pick_audible(stems, cut(wav))
@@ -119,12 +140,7 @@ def run_separate(args):
     if not args.keep_silent:
         stems = audible
 
-    out = Path(args.output)
-    out.mkdir(parents=True, exist_ok=True)
-
-    for name, w in stems.items():
-        write_wav(out / f"{name}.wav", w, out_rate)
-        say("STEM", name, f"{name}.wav")
+    save(stems)
 
     if "other" in audible:
         # Only a name depends on this, so a failure here must not lose the stems
@@ -137,9 +153,16 @@ def run_separate(args):
         say("GUESS", guess)
 
 
-def run_download(_args):
+def run_download(args):
     """Fetches the models. With Hugging Face off, Demucs gets them from its
     original server, as single files with a checksum. Hugging Face is the spare."""
+    if args.engine == "deformer":
+        import deformer_stems
+
+        deformer_stems.check_graphics_card()
+        deformer_stems.fetch(args.home, lambda p: say("PROGRESS", round(p, 3)))
+        return
+
     from demucs.pretrained import get_model
     from huggingface_hub import constants
 
@@ -155,6 +178,7 @@ def run_download(_args):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", required=True, help="where the models are kept")
+    parser.add_argument("--engine", choices=("demucs", "deformer"), default="demucs")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("download")
     sep = commands.add_parser("separate")
@@ -162,8 +186,10 @@ def main():
     sep.add_argument("output")
     sep.add_argument("--start", type=int, required=True)
     sep.add_argument("--length", type=int, required=True)
-    sep.add_argument("--keep-silent", action="store_true", help="also return stems without sound")
+    sep.add_argument("--keep-silent", action="store_true", help="also return stems without sound (Demucs only)")
     args = parser.parse_args()
+
+    sys.path.insert(0, str(Path(__file__).resolve().parent))    # Python's isolated mode leaves it out
 
     # Must be set before Demucs is imported
     models = Path(args.home) / "models"

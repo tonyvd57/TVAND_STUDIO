@@ -16,7 +16,8 @@ namespace te = tracktion;
 */
 namespace stems
 {
-    /** Puts the stems of a cell into the grid. Returns the new clips. */
+    /** Puts the stems of a cell into the grid. Returns the new clips. If the cell
+        already had stems, those stay but are muted, so nothing sounds twice. */
     std::vector<te::WaveAudioClip::Ptr> placeStems (te::WaveAudioClip& master, const stemtools::Separation&);
 
     /** The stems of this cell that are still in the grid. */
@@ -25,7 +26,10 @@ namespace stems
     /** True if the clip was made by placeStems. */
     bool isStem (te::Clip&);
 
-    /** Mutes the master and unmutes its stems, or the other way round. */
+    /** True if this engine has already made stems of the cell. */
+    bool hasStemsFrom (te::Clip& master, stemtools::Engine);
+
+    /** Mutes the master and unmutes its latest stems, or the other way round. */
     void hearMaster (te::Clip& master, bool shouldHearMaster);
 }
 
@@ -40,14 +44,17 @@ public:
     StemExtractor (te::Edit&, const juce::File& stemsFolder);
     ~StemExtractor() override;
 
-    /** Adds a cell to the queue. Sets the helpers up first if that is still needed. */
-    void extract (te::WaveAudioClip&);
+    /** Adds a cell to the queue. Sets the engine up first if that is still needed. */
+    void extract (te::WaveAudioClip&, stemtools::Engine);
 
     /** Stops the current cell and forgets the waiting ones. */
     void cancel();
 
     bool isBusy() const                             { return ! queue.empty(); }
     bool isWaitingOrRunning (te::EditItemID) const;
+
+    /** True if a cell for this engine is in the queue, so its set-up is under way or done. */
+    bool isUsing (stemtools::Engine) const;
 
     /** A line for the status bar, and how far the current step is (0..1). */
     juce::String getStatusText() const;
@@ -62,6 +69,7 @@ private:
     struct Job
     {
         te::EditItemID clipID;
+        stemtools::Engine engine = stemtools::Engine::demucs;
         juce::String name;
         juce::File source;
         double startSeconds = 0.0, lengthSeconds = 0.0;

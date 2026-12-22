@@ -55,7 +55,7 @@ target_include_directories(${TARGET_NAME} PRIVATE Source)
 juce_add_binary_data(TVANDStemFiles
     HEADER_NAME StemFiles.h
     NAMESPACE StemFiles
-    SOURCES ../stems/stems.py ../stems/requirements.txt)
+    SOURCES ../stems/stems.py ../stems/deformer_stems.py ../stems/requirements.txt ../stems/requirements_deformer.txt)
 target_link_libraries(${TARGET_NAME} PRIVATE TVANDStemFiles)
 
 target_compile_definitions(${TARGET_NAME} PRIVATE
@@ -160,7 +160,7 @@ if(TVAND_BUILD_TESTS)
     endif()
 
     # Puts stems into the grid and plays them offline. With a Python that has
-    # Demucs (TVAND_STEMS_PYTHON) it also runs the extraction itself.
+    # the engines (TVAND_STEMS_PYTHON) it also runs the extraction itself.
     juce_add_console_app(TVANDStemTest PRODUCT_NAME "TVAND Stem Test")
     juce_generate_juce_header(TVANDStemTest)
     target_sources(TVANDStemTest PRIVATE

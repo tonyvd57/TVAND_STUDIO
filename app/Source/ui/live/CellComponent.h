@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "engine/StemTools.h"
 
 class StemExtractor;
 
@@ -49,7 +50,7 @@ private:
     void askForSourceBpm();
     void clearCell();
     void addStemItems (juce::PopupMenu&, te::WaveAudioClip&);
-    void extractStems (bool wholeRow);
+    void extractStems (stemtools::Engine, bool wholeRow);
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CellComponent)
 };
