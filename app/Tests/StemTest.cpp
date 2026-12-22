@@ -2,10 +2,11 @@
     Checks what happens to stems once they exist: that they land in the rows
     under their master, line up with it, chain along their rows, and that a
     column sounds the same as before. The parts of the test song are made
-    here, so this needs no Demucs.
+    here, so this needs neither Demucs nor DeFormer.
 
     When TVAND_STEMS_PYTHON points to a Python with Demucs in it, the real
-    extraction runs too.
+    extraction runs too, and with DeFormer when its files are in the app's
+    stems folder.
 
     Build with -DTVAND_BUILD_TESTS=ON and run TVANDStemTest.
 */
@@ -335,6 +336,12 @@ int main()
         const int rowsBefore = te::getAudioTracks (*edit).size();
         const auto live = stems::placeStems (*master, separationOf (0));
         card.record (sequencer, 0.3);
+        check ("the first extraction's stems are muted then, and the new ones aren't",
+               clipAt (1, 0)->isMuted() && ! live.empty() && ! live.front()->isMuted());
+        stems::hearMaster (*master, true);
+        stems::hearMaster (*master, false);
+        check ("and stay muted after swapping to the master and back",
+               clipAt (1, 0)->isMuted() && ! live.empty() && ! live.front()->isMuted());
         check ("a second extraction doesn't overwrite the first", te::getAudioTracks (*edit).size() == rowsBefore + 3);
         bool inStep = ! live.empty();
 
@@ -350,14 +357,94 @@ int main()
         check ("stems of a playing cell take over in step", inStep);
         edit->getTransport().stop (false, false);
 
-        if (stemtools::isReady())
+        // DeFormer: every section can have different instruments
+        {
+            const int row = te::getAudioTracks (*edit).size();
+            chopper::ensureTracks (*edit, row + 1);
+            chopper::chopAlongTrack (*edit, plan, row);
+
+            auto sectionWith = [&] (int index, std::initializer_list<const char*> roles)
+            {
+                auto s = separationOf (index);
+                const auto file = s.stems.front().file;
+                const auto own = folder.getChildFile ("section" + juce::String (index));
+                own.createDirectory();
+                s.engine = stemtools::Engine::deformer;
+                s.stems.clear();
+
+                for (auto role : roles)
+                {
+                    const auto copy = own.getChildFile (juce::String (role) + ".wav");
+                    file.copyFileTo (copy);
+                    s.stems.push_back ({ role, copy });
+                }
+
+                return s;
+            };
+
+            auto& first = *clipAt (row, 0);
+            auto& next = *clipAt (row, 1);
+            stems::placeStems (first, sectionWith (0, { "rest", "ac_guitar", "drums" }));
+            stems::placeStems (next, sectionWith (1, { "strings", "drums" }));
+
+            juce::StringArray names;
+
+            for (int i = row; i < te::getAudioTracks (*edit).size(); ++i)
+                names.add (te::getAudioTracks (*edit)[i]->getName());
+
+            std::printf ("  rows: %s\n", names.joinIntoString (", ").toRawUTF8());
+            check ("there is one row per instrument found in either section",
+                   names == juce::StringArray ({ "Master", "Drums", "Acoustic guitar", "Other", "Strings" }));
+
+            bool full = true, chained = true, asLong = true;
+
+            for (int i = row + 1; i < te::getAudioTracks (*edit).size(); ++i)
+            {
+                auto a = clipAt (i, 0), b = clipAt (i, 1);
+                full = full && a != nullptr && b != nullptr;
+                chained = chained && full && chain::getNextClip (*a) == b && chain::playsOnce (*b);
+                asLong = asLong && full && std::abs (a->getLoopRangeBeats().getLength().inBeats() - 8.0) < 1e-6
+                                        && std::abs (b->getLoopRangeBeats().getLength().inBeats() - 8.0) < 1e-6;
+            }
+
+            check ("instruments that rest for a section have a cell there", full);
+            check ("so that every row plays on into the next section", chained);
+            check ("for exactly as long as the master", asLong);
+            check ("the rest is silent", full && clipAt (row + 4, 0)->getSourceFileReference().getFile().getFileName() == "silence.wav"
+                                              && clipAt (row + 1, 1)->getSourceFileReference().getFile().getFileName() == "drums.wav");
+            check ("the app knows which engine made them", stems::hasStemsFrom (first, stemtools::Engine::deformer)
+                                                               && ! stems::hasStemsFrom (first, stemtools::Engine::demucs)
+                                                               && stems::hasStemsFrom (*master, stemtools::Engine::demucs));
+        }
+
+        if (stemtools::isReady (stemtools::Engine::deformer))
+        {
+            const int rows = te::getAudioTracks (*edit).size();
+            chopper::ensureTracks (*edit, rows + 1);
+            auto fresh = cliploader::loadFileIntoSlot (*te::getAudioTracks (*edit)[rows]->getClipSlotList().getClipSlots()[3], song);
+            StemExtractor extractor (*edit, folder.getChildFile ("Stems"));
+            juce::String error;
+            extractor.onError = [&] (const juce::String& e) { error = e; };
+            extractor.extract (*fresh, stemtools::Engine::deformer);
+
+            while (extractor.isBusy())
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+
+            std::printf ("%s\n", error.toRawUTF8());
+            check ("the real extraction with DeFormer adds rows", error.isEmpty() && te::getAudioTracks (*edit).size() > rows + 1);
+
+            for (int i = rows; i < te::getAudioTracks (*edit).size(); ++i)
+                std::printf ("  %s\n", te::getAudioTracks (*edit)[i]->getName().toRawUTF8());
+        }
+
+        if (stemtools::isReady (stemtools::Engine::demucs))
         {
             const int rows = te::getAudioTracks (*edit).size();
             auto fresh = cliploader::loadFileIntoSlot (*te::getAudioTracks (*edit)[4]->getClipSlotList().getClipSlots()[3], song);
             StemExtractor extractor (*edit, folder.getChildFile ("Stems"));
             juce::String error;
             extractor.onError = [&] (const juce::String& e) { error = e; };
-            extractor.extract (*fresh);
+            extractor.extract (*fresh, stemtools::Engine::demucs);
 
             while (extractor.isBusy())
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
@@ -368,11 +455,11 @@ int main()
             for (auto t : te::getAudioTracks (*edit))
                 std::printf ("  %s\n", t->getName().toRawUTF8());
 
-            extractor.extract (*clipAt (0, 0));
+            extractor.extract (*clipAt (0, 0), stemtools::Engine::demucs);
             juce::MessageManager::getInstance()->runDispatchLoopUntil (1500);
             const auto started = juce::Time::getMillisecondCounter();
             extractor.cancel();
-            extractor.extract (*clipAt (0, 1));
+            extractor.extract (*clipAt (0, 1), stemtools::Engine::demucs);
             check ("a cancel takes effect at once", juce::Time::getMillisecondCounter() - started < 2000);
             extractor.cancel();
             juce::MessageManager::getInstance()->runDispatchLoopUntil (500);

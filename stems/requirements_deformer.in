@@ -1,0 +1,8 @@
+# What the DeFormer engine needs. requirements_deformer.txt is the locked Windows
+# version of this list, with PyTorch for NVIDIA cards; regenerate it with
+#   uv pip compile stems/requirements_deformer.in -o stems/requirements_deformer.txt --python-platform x86_64-pc-windows-msvc --python-version 3.12 --torch-backend cu132 --generate-hashes
+# DeFormer itself isn't a package here: deformer_stems.py downloads its code.
+torch==2.15.0
+numpy==2.5.5
+julius==0.2.8
+sphn==0.2.1

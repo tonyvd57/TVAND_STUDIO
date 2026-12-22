@@ -15,13 +15,49 @@ static const juce::Identifier roleId ("tvandStemRole");
 // On a stem's clip: the cell it was split from
 static const juce::Identifier masterClipId ("tvandStemMasterClip");
 
-static const juce::StringArray roleOrder { "drums", "bass", "other", "vocals" };
+// Which engine made it, and whether a later extraction of the same cell replaced it
+static const juce::Identifier engineId ("tvandStemEngine");
+static const juce::Identifier outdatedId ("tvandStemOutdated");
+
+/** Every part the engines can find, in the order of the rows. */
+static const std::pair<const char*, const char*> roleNames[]
+{
+    { "drums", "Drums" },
+    { "bass", "Bass" },
+    { "piano", "Piano" },
+    { "keys", "Keys" },
+    { "ac_guitar", "Acoustic guitar" },
+    { "e_guitar", "Electric guitar" },
+    { "strings", "Strings" },
+    { "wind", "Wind" },
+    { "pitched_perc", "Pitched percussion" },
+    { "sitar", "Sitar" },
+    { "other", nullptr },               // Demucs: everything melodic, named after the guess
+    { "vocals", "Vocals" },
+    { "sfx", "Sound effects" },
+    { "rest", "Other" }                 // DeFormer: what it couldn't place
+};
+
+static int orderOfRole (const juce::String& role)
+{
+    int i = 0;
+
+    for (auto& [id, name] : roleNames)
+    {
+        if (role == id)
+            return i;
+
+        ++i;
+    }
+
+    return i;
+}
 
 static juce::String nameForRole (const juce::String& role, const juce::String& melodicGuess)
 {
-    if (role == "drums")    return "Drums";
-    if (role == "bass")     return "Bass";
-    if (role == "vocals")   return "Vocals";
+    for (auto& [id, name] : roleNames)
+        if (role == id && name != nullptr)
+            return name;
 
     return melodicGuess;
 }
@@ -71,6 +107,92 @@ static te::AudioTrack* getTrackForStem (te::AudioTrack& master, const juce::Stri
     return track.get();
 }
 
+/** Marks a clip as a stem and gives it its master's place in a chain. */
+static void setUpStemClip (te::WaveAudioClip& clip, te::AudioTrack& track, te::Clip& master, int engine)
+{
+    auto um = &clip.edit.getUndoManager();
+    clip.setName (track.getName() + ": " + master.getName());
+    clip.state.setProperty (masterClipId, master.itemID.toVar(), um);
+    clip.state.setProperty (engineId, engine, um);
+
+    // A stem of a chained section plays once and hands over along its own row, like its master
+    chain::setPlaysOnce (clip, chain::playsOnce (master));
+
+    if (const auto next = chain::getNext (master); next.isValid())
+        chain::setNext (clip, { te::getAudioTracks (clip.edit).indexOf (&track), next.scene });
+}
+
+/** A silent file as long as the given one, next to it. */
+static juce::File getSilenceLike (te::Engine& engine, const juce::File& stem)
+{
+    const auto file = stem.getSiblingFile ("silence.wav");
+
+    if (file.existsAsFile())
+        return file;
+
+    const auto info = te::AudioFile (engine, stem).getInfo();
+    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+
+    if (stream == nullptr || info.sampleRate <= 0.0)
+        return {};
+
+    juce::WavAudioFormat wav;
+    auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (info.sampleRate)
+                                                   .withNumChannels (1).withBitsPerSample (16));
+    juce::AudioBuffer<float> silence (1, (int) info.lengthInSamples);
+    silence.clear();
+
+    if (writer == nullptr || ! writer->writeFromAudioSampleBuffer (silence, 0, silence.getNumSamples()))
+        return {};
+
+    return file;
+}
+
+/** In a chain, an instrument that rests for a section still needs a cell there,
+    or its row would stop and not come back in later. The sections are split one
+    by one, so which instruments there are only turns out along the way: this puts
+    silence into every gap that the sections done so far leave in the stem rows. */
+static void fillRests (te::AudioTrack& masterTrack)
+{
+    auto& edit = masterTrack.edit;
+
+    for (auto masterSlot : masterTrack.getClipSlotList().getClipSlots())
+    {
+        auto master = masterSlot->getClip();
+
+        if (master == nullptr || ! chain::playsOnce (*master))
+            continue;
+
+        const auto existing = getStemsOf (*master);
+        auto example = existing.empty() ? nullptr : dynamic_cast<te::WaveAudioClip*> (existing.front());
+
+        if (example == nullptr)
+            continue;
+
+        for (auto track : te::getAudioTracks (edit))
+        {
+            auto slot = isStemTrackOf (*track, masterTrack) ? getSlot (*track, masterSlot->getIndex()) : nullptr;
+
+            if (slot == nullptr || slot->getClip() != nullptr)
+                continue;
+
+            chopper::Plan plan;
+            plan.file = getSilenceLike (edit.engine, example->getSourceFileReference().getFile());
+
+            if (! chopper::preparePlan (edit.engine, plan))
+                break;
+
+            const double secondsPerBeat = 60.0 / juce::jmax (1.0, cliploader::getSourceBpm (*example));
+            const auto range = example->getLoopRangeBeats();
+
+            if (auto clip = chopper::insertSection (*slot, plan, { range.getStart().inBeats() * secondsPerBeat,
+                                                                   range.getEnd().inBeats() * secondsPerBeat,
+                                                                   range.getLength().inBeats() }, 0))
+                setUpStemClip (*clip, *track, *master, example->state[engineId]);
+        }
+    }
+}
+
 std::vector<te::WaveAudioClip::Ptr> placeStems (te::WaveAudioClip& master, const stemtools::Separation& separation)
 {
     std::vector<te::WaveAudioClip::Ptr> placed;
@@ -81,15 +203,15 @@ std::vector<te::WaveAudioClip::Ptr> placeStems (te::WaveAudioClip& master, const
         return placed;
 
     auto& edit = master.edit;
-    auto um = &edit.getUndoManager();
     const int scene = slot->getIndex();
     const double beats = master.getLoopRangeBeats().getLength().inBeats();
     edit.getUndoManager().beginNewTransaction ("Extract stems");
+    const auto earlierStems = getStemsOf (master);
 
     auto ordered = separation.stems;
     std::stable_sort (ordered.begin(), ordered.end(), [] (auto& a, auto& b)
     {
-        return roleOrder.indexOf (a.role) < roleOrder.indexOf (b.role);
+        return orderOfRole (a.role) < orderOfRole (b.role);
     });
 
     for (const auto& stem : ordered)
@@ -113,20 +235,17 @@ std::vector<te::WaveAudioClip::Ptr> placeStems (te::WaveAudioClip& master, const
         if (clip == nullptr)
             continue;
 
-        clip->setName (track->getName() + ": " + master.getName());
-        clip->state.setProperty (masterClipId, master.itemID.toVar(), um);
-
-        // A stem of a chained section plays once and hands over along its own row, like its master
-        chain::setPlaysOnce (*clip, chain::playsOnce (master));
-
-        if (const auto next = chain::getNext (master); next.isValid())
-            chain::setNext (*clip, { te::getAudioTracks (edit).indexOf (track), next.scene });
-
+        setUpStemClip (*clip, *track, master, (int) separation.engine);
         placed.push_back (clip);
     }
 
     if (placed.empty())
         return placed;
+
+    for (auto stem : earlierStems)
+        stem->state.setProperty (outdatedId, true, &edit.getUndoManager());
+
+    fillRests (*masterTrack);
 
     if (masterTrack->getName() == "Track " + juce::String (te::getAudioTracks (edit).indexOf (masterTrack) + 1))
         masterTrack->setName ("Master");
@@ -162,12 +281,22 @@ bool isStem (te::Clip& clip)
     return clip.state.hasProperty (masterClipId);
 }
 
+bool hasStemsFrom (te::Clip& master, stemtools::Engine engine)
+{
+    // Stems from before there was a choice don't say, and came from Demucs
+    const auto found = getStemsOf (master);
+    return std::any_of (found.begin(), found.end(), [engine] (auto stem)
+    {
+        return (int) stem->state.getProperty (engineId, (int) stemtools::Engine::demucs) == (int) engine;
+    });
+}
+
 void hearMaster (te::Clip& master, bool shouldHearMaster)
 {
     master.setMuted (! shouldHearMaster);
 
     for (auto stem : getStemsOf (master))
-        stem->setMuted (shouldHearMaster);
+        stem->setMuted (shouldHearMaster || (bool) stem->state[outdatedId]);
 }
 
 } // namespace stems
@@ -184,7 +313,7 @@ StemExtractor::~StemExtractor()
     stopThread (15000);
 }
 
-void StemExtractor::extract (te::WaveAudioClip& clip)
+void StemExtractor::extract (te::WaveAudioClip& clip, stemtools::Engine engine)
 {
     if (isWaitingOrRunning (clip.itemID))
         return;
@@ -195,13 +324,14 @@ void StemExtractor::extract (te::WaveAudioClip& clip)
 
     Job job;
     job.clipID = clip.itemID;
+    job.engine = engine;
     job.name = clip.getName();
     job.source = clip.getSourceFileReference().getFile();
     job.startSeconds = range.getStart().inBeats() * secondsPerBeat;
     job.lengthSeconds = range.getLength().inBeats() * secondsPerBeat;
 
-    // In a chain an instrument that rests for a section still needs a cell
-    // there, or its row would stop and not come back in later
+    // Demucs has a fixed set of rows, so in a chain it can fill them all at once.
+    // For DeFormer that would be 12 rows; fillRests adds what is needed instead.
     job.keepSilent = chain::playsOnce (clip);
 
     queue.push_back (job);
@@ -223,6 +353,11 @@ void StemExtractor::cancel()
 bool StemExtractor::isWaitingOrRunning (te::EditItemID id) const
 {
     return std::any_of (queue.begin(), queue.end(), [id] (auto& job) { return job.clipID == id; });
+}
+
+bool StemExtractor::isUsing (stemtools::Engine engine) const
+{
+    return std::any_of (queue.begin(), queue.end(), [engine] (auto& job) { return job.engine == engine; });
 }
 
 juce::String StemExtractor::getStatusText() const
@@ -346,8 +481,8 @@ juce::Result StemExtractor::doJob()
         });
     };
 
-    if (! stemtools::isReady())
-        if (auto r = stemtools::setUp (onProgress, shouldStop); r.failed())
+    if (! stemtools::isReady (current.engine))
+        if (auto r = stemtools::setUp (current.engine, onProgress, shouldStop); r.failed())
             return juce::Result::fail ("Setting up the stem extraction didn't work.\n\n" + r.getErrorMessage());
 
     onProgress ("Extracting stems", 0.0);
@@ -366,7 +501,7 @@ juce::Result StemExtractor::doJob()
     current.separation.lengthSeconds = current.lengthSeconds;
 
     if (result.wasOk())
-        result = stemtools::separate (section, start, length, current.keepSilent, current.folder,
+        result = stemtools::separate (current.engine, section, start, length, current.keepSilent, current.folder,
                                       current.separation, onProgress, shouldStop);
 
     section.deleteFile();
@@ -386,9 +521,10 @@ void StemExtractor::jobFinished (const Job& done, const juce::Result& result)
     {
         error = result.getErrorMessage();
 
-        // Whatever stopped this one would most likely stop the rest too
-        if (! stemtools::isReady())
-            queue.clear();
+        // Whatever stopped the set-up would most likely stop it for the rest too
+        if (! stemtools::isReady (done.engine))
+            queue.erase (std::remove_if (queue.begin(), queue.end(), [&done] (auto& job) { return job.engine == done.engine; }),
+                         queue.end());
     }
     else if (auto master = dynamic_cast<te::WaveAudioClip*> (te::findClipForID (edit, done.clipID)))
     {

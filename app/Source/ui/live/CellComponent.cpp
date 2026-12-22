@@ -200,10 +200,22 @@ void CellComponent::addStemItems (juce::PopupMenu& m, te::WaveAudioClip& clip)
 
     if (! stems::isStem (clip))
     {
-        m.addItem ("Extract stems (drums, bass, melodic, vocals)", ! stemExtractor.isWaitingOrRunning (clip.itemID), false,
-                   [safeThis] { if (safeThis) safeThis->extractStems (false); });
-        m.addItem ("Extract stems from every cell in this row",
-                   [safeThis] { if (safeThis) safeThis->extractStems (true); });
+        using stemtools::Engine;
+        const bool idle = ! stemExtractor.isWaitingOrRunning (clip.itemID);
+
+        auto addExtract = [&] (juce::PopupMenu& menu, const juce::String& text, Engine engine, bool wholeRow)
+        {
+            menu.addItem (text, wholeRow || idle, false,
+                          [safeThis, engine, wholeRow] { if (safeThis) safeThis->extractStems (engine, wholeRow); });
+        };
+
+        addExtract (m, "Extract stems (drums, bass, melodic, vocals)", Engine::demucs, false);
+        addExtract (m, "Extract stems from every cell in this row", Engine::demucs, true);
+
+        juce::PopupMenu detailed;
+        addExtract (detailed, "This cell", Engine::deformer, false);
+        addExtract (detailed, "Every cell in this row", Engine::deformer, true);
+        m.addSubMenu ("Extract every instrument (DeFormer, slower)", detailed);
     }
 
     if (! stems::getStemsOf (clip).empty())
@@ -239,12 +251,12 @@ void CellComponent::addStemItems (juce::PopupMenu& m, te::WaveAudioClip& clip)
         });
 }
 
-void CellComponent::extractStems (bool wholeRow)
+void CellComponent::extractStems (stemtools::Engine engine, bool wholeRow)
 {
     // The song may change or the grid may be rebuilt before the question is answered
     auto safeThis = juce::Component::SafePointer<CellComponent> (this);
 
-    auto start = [safeThis, wholeRow]
+    auto start = [safeThis, engine, wholeRow]
     {
         if (safeThis == nullptr)
             return;
@@ -252,7 +264,7 @@ void CellComponent::extractStems (bool wholeRow)
         if (! wholeRow)
         {
             if (auto c = safeThis->getWaveClip())
-                safeThis->stemExtractor.extract (*c);
+                safeThis->stemExtractor.extract (*c, engine);
 
             return;
         }
@@ -260,13 +272,25 @@ void CellComponent::extractStems (bool wholeRow)
         if (auto track = dynamic_cast<te::AudioTrack*> (&safeThis->slot.track))
             for (auto s : track->getClipSlotList().getClipSlots())
                 if (auto c = dynamic_cast<te::WaveAudioClip*> (s->getClip()))
-                    if (! stems::isStem (*c) && stems::getStemsOf (*c).empty())
-                        safeThis->stemExtractor.extract (*c);
+                    if (! stems::isStem (*c) && ! stems::hasStemsFrom (*c, engine))
+                        safeThis->stemExtractor.extract (*c, engine);
     };
 
-    if (stemtools::isReady() || stemExtractor.isBusy())
+    if (stemtools::isReady (engine) || stemExtractor.isUsing (engine))
     {
         start();
+        return;
+    }
+
+    if (engine == stemtools::Engine::deformer)
+    {
+        juce::AlertWindow::showOkCancelBox (juce::MessageBoxIconType::QuestionIcon, "Set up DeFormer?",
+                                            "DeFormer looks for 12 different instruments. It needs an NVIDIA graphics card, and it is "
+                                            "a big download: about 2.3 GB, which takes about 3.5 GB on your C: drive. This happens once, and you can keep working meanwhile. "
+                                            "Your audio stays on this PC.\n\n"
+                                            "Your stems follow automatically when it's ready.",
+                                            "Set up", "Not now", this,
+                                            juce::ModalCallbackFunction::create ([start] (int result) { if (result != 0) start(); }));
         return;
     }
 
