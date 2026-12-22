@@ -1,4 +1,5 @@
 #include "SongChopper.h"
+#include "ClipLoader.h"
 #include "SliceChain.h"
 #include "ui/Theme.h"
 
@@ -167,6 +168,19 @@ te::WaveAudioClip::Ptr insertSection (te::ClipSlot& slot, const Plan& plan, cons
     return clip;
 }
 
+/** Puts a section of the recording into a cell. The tail of a recording rarely
+    ends on a bar line, so it is filled up with silence to a whole bar to stay in
+    time with the other cells when it loops. */
+static te::WaveAudioClip::Ptr insertWholeBars (te::ClipSlot& slot, const Plan& plan, const Section& section, int sliceIndex)
+{
+    auto clip = insertSection (slot, plan, section, sliceIndex);
+
+    if (clip != nullptr)
+        cliploader::setLoopBars (*clip, juce::jmax (1, (int) std::ceil (section.beats / plan.beatsPerBar - 0.01)));
+
+    return clip;
+}
+
 int chopAlongTrack (te::Edit& edit, const Plan& plan, int trackIndex)
 {
     const auto sections = plan.sections();
@@ -187,7 +201,7 @@ int chopAlongTrack (te::Edit& edit, const Plan& plan, int trackIndex)
     std::vector<te::WaveAudioClip::Ptr> clips;
 
     for (int i = 0; i < n && i < slots.size(); ++i)
-        clips.push_back (insertSection (*slots[i], plan, sections[(size_t) i], i));
+        clips.push_back (insertWholeBars (*slots[i], plan, sections[(size_t) i], i));
 
     // Chain them left to right: each plays once, then hands over to the next
     for (int i = 0; i < (int) clips.size(); ++i)
@@ -220,7 +234,7 @@ int chopIntoScene (te::Edit& edit, const Plan& plan, int sceneIndex)
 
     for (int i = 0; i < n && i < tracks.size(); ++i)
         if (auto slot = tracks[i]->getClipSlotList().getClipSlots()[sceneIndex])
-            if (insertSection (*slot, plan, sections[(size_t) i], i) != nullptr)
+            if (insertWholeBars (*slot, plan, sections[(size_t) i], i) != nullptr)
                 ++filled;
 
     return filled;

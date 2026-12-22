@@ -15,7 +15,8 @@ analysis service (beat tracking, chords, audio-to-MIDI) joins in phase 2.
   column is a scene (a section of the song). Click a cell to launch it
   quantised to the bar; the play button above a column starts every cell in
   that column together. Cells along a row belong to one track, so only one of
-  them plays at a time.
+  them plays at a time. Every cell loops until you click it again. Shift+click
+  a cell to stop the other rows and hear it by itself.
 - Load any WAV/AIFF/FLAC/OGG/MP3 into a cell (click an empty cell, or drag a file
   onto it). The file's tempo comes from its loop metadata, or is guessed from its
   length; right-click the cell to correct the source tempo or the loop length.
@@ -24,9 +25,11 @@ analysis service (beat tracking, chords, audio-to-MIDI) joins in phase 2.
   app finds its beats and bar lines (a built-in onset/tempo tracker; tempo
   drift is followed), draws them on the waveform, and lets you move the bar
   start or set a fixed tempo instead. Pick a section length and chop the song
-  at its bar lines along a row (sections in order, each playing once and
-  handing over to the next on the beat) or into a column (sections stacked,
+  at its bar lines along a row (sections in order) or into a column (sections stacked,
   playing together). Sections point into the same file, nothing is copied.
+- "Loop cells" in the top bar is on by default. Turn it off and the sections of a
+  row play once and hand over to the next on the beat, so the song plays through.
+  It can be switched while playing.
 - Stems: right-click a cell and choose **Extract stems** to split it into drums,
   bass, melodic and vocals. The cell stays where it is as the master, muted, and
   the stems appear in the same column on new rows right below it, one row per
