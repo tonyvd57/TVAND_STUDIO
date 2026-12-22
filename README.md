@@ -30,6 +30,10 @@ analysis service (beat tracking, chords, audio-to-MIDI) joins in phase 2.
 - "Loop cells" in the top bar is on by default. Turn it off and the sections of a
   row play once and hand over to the next on the beat, so the song plays through.
   It can be switched while playing.
+- Stems: right-click a cell and choose **Extract stems** to split it into drums,
+  bass, melodic and vocals. The cell stays where it is as the master, muted, and
+  the stems appear in the same column on new rows right below it, one row per
+  instrument. See [Extracting stems](#extracting-stems).
 - Tracks view of the same song: one lane per track with the playing cell, its
   progress and a level meter. `Tab` switches views, `Space` starts and stops.
 - Songs save as `.tvand` files under `Documents\TVAND Studio`.
@@ -90,6 +94,47 @@ The presets build two files at a time (`"jobs": 2`), because the engine's
 source files are large and the MSVC compiler runs out of heap space when one is
 compiled per core on a PC with little RAM. With 32 GB or more, raise `jobs`.
 
+## Extracting stems
+
+Right-click a cell:
+
+- **Extract stems** splits this cell. **Extract stems from every cell in this
+  row** does a whole chopped song, one cell after another; the sections share
+  the stem rows and still play in order.
+- **Hear this master instead of its stems** swaps between the original and the
+  stems in that column. **Mute** silences one cell, the **M** button a row.
+- **Chop this cell...** on a stem loads it into the song strip, to be cut into
+  pieces of 1 bar or more.
+
+The row names are guesses. Drums, bass and vocals are what the separation model
+looks for; the melodic row is called Guitar or Piano when a second model hears
+mostly that in it, and Melodic otherwise. Right-click a row's name to change it.
+
+### First use on Windows
+
+There is nothing to install by hand:
+
+1. Start TVAND Studio and load a cell.
+2. Right-click the cell and click **Extract stems**.
+3. A question appears: "Set up stem extraction?" Click **Set up**.
+4. A line above the song strip shows the progress. It downloads about 350 MB, so
+   how long it takes depends on your connection. You can keep working.
+5. When it is ready, your cell is split and the new rows appear. From then on
+   step 2 is all there is to it, also without internet.
+
+The drive needs 2.5 GB free during the set-up; about 1 GB stays in use.
+
+Everything is in `%LOCALAPPDATA%\TVAND Studio\stems` (a private copy of Python,
+[Demucs](https://github.com/adefossez/demucs) and its models). To remove it or
+start over, close the app, press Windows+R, paste
+`%LOCALAPPDATA%\TVAND Studio`, press Enter and delete the `stems` folder. The
+extracted audio is in `Documents\TVAND Studio\Stems`; songs refer to those files,
+so keep them.
+
+For development on another system, or to use your own Python (with GPU support,
+for example), install `stems/requirements.in` in it and set the environment
+variable `TVAND_STEMS_PYTHON` to its python.
+
 ## Layout
 
 ```
@@ -106,13 +151,19 @@ app/Source/
   ui/live/SongStrip.*    Bottom strip: load a song, see its beats, chop it into cells
   engine/SongChopper.*   Cutting a recording at its bar lines into section clips
   engine/BeatDetector.*  Beat, tempo and bar-line detection
+  engine/StemTools.*     Sets up and runs the Python helper that splits audio
+  engine/StemExtractor.* Queue of cells to split, and where their stems go
+  ui/live/StemStatusBar.* Progress of the extraction
   engine/SliceChain.*    Chained sections: play once, hand over to the next cell
-app/Tests/               Console checks for the beat detector and the hand-over
+app/Tests/               Console checks for the beat detector, the hand-over and the stems
+stems/                   The Python helper and its locked list of packages
 ```
 
 To build the checks, configure with `-DTVAND_BUILD_TESTS=ON` and run
-`TVANDBeatTest` (generated drum patterns) and `TVANDChainTest <song.wav>`
-(plays a chopped song through the engine offline).
+`TVANDBeatTest` (generated drum patterns), `TVANDChainTest <song.wav>`
+(plays a chopped song through the engine offline) and `TVANDStemTest` (puts
+stems into the grid and plays them; runs the real extraction too when
+`TVAND_STEMS_PYTHON` is set).
 
 Both views read and write the same `te::Edit`, which is also what the Multitrack
 timeline (phase 3) will show.

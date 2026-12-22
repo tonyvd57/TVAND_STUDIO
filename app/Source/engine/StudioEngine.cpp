@@ -11,6 +11,7 @@ StudioEngine::~StudioEngine()
     if (edit != nullptr)
         edit->getTransport().stop (false, false);
 
+    stemExtractor = nullptr;
     edit = nullptr;
 }
 
@@ -76,9 +77,11 @@ void StudioEngine::installEdit (std::unique_ptr<te::Edit> newEdit)
     // Views must be rebuilt before the old Edit goes away, so tell them with
     // the new one already in place.
     sequencer.reset();
+    auto oldStems = std::move (stemExtractor);
     auto old = std::move (edit);
     edit = std::move (newEdit);
     sequencer = std::make_unique<SliceSequencer> (*edit);
+    stemExtractor = std::make_unique<StemExtractor> (*edit, getSongsFolder().getChildFile ("Stems"));
 
     edit->ensureNumberOfAudioTracks (1);
     edit->getTransport().ensureContextAllocated();
@@ -86,6 +89,7 @@ void StudioEngine::installEdit (std::unique_ptr<te::Edit> newEdit)
     if (onSongChanged)
         onSongChanged();
 
+    oldStems = nullptr;
     old = nullptr;
 }
 

@@ -6,6 +6,7 @@
 #include "ui/live/GridView.h"
 #include "ui/live/TracksView.h"
 #include "ui/live/SongStrip.h"
+#include "ui/live/StemStatusBar.h"
 
 /**
     The main window's content: the transport bar on top and, below it, the
@@ -31,6 +32,7 @@ private:
     std::unique_ptr<GridView> gridView;
     std::unique_ptr<TracksView> tracksView;
     std::unique_ptr<SongStrip> songStrip;
+    std::unique_ptr<StemStatusBar> stemStatus;
     juce::TooltipWindow tooltips { this };
 
     void rebuildViews();

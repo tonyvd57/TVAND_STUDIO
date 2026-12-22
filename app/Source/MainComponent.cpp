@@ -25,10 +25,16 @@ MainComponent::~MainComponent()
 void MainComponent::rebuildViews()
 {
     viewport.setViewedComponent (nullptr, false);
-    gridView = std::make_unique<GridView> (studio.getEdit());
+    gridView = std::make_unique<GridView> (studio.getEdit(), studio.getStems());
     tracksView = std::make_unique<TracksView> (studio.getEdit());
     songStrip = std::make_unique<SongStrip> (studio.getEdit());
     addAndMakeVisible (*songStrip);
+    gridView->onChopCell = [this] (te::WaveAudioClip& clip) { songStrip->loadCell (clip); };
+
+    stemStatus = std::make_unique<StemStatusBar> (studio.getStems());
+    stemStatus->onShowOrHide = [this] { resized(); };
+    addChildComponent (*stemStatus);
+
     showView (transportBar.getView());
 }
 
@@ -69,6 +75,9 @@ void MainComponent::resized()
 
     if (songStrip != nullptr)
         songStrip->setBounds (r.removeFromBottom (SongStrip::preferredHeight));
+
+    if (stemStatus != nullptr && stemStatus->isVisible())
+        stemStatus->setBounds (r.removeFromBottom (StemStatusBar::preferredHeight));
 
     viewport.setBounds (r);
 
