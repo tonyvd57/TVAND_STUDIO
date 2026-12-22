@@ -30,7 +30,7 @@ namespace launch
     void stopClip (te::Clip&);
 
     /** Launches every filled cell in the scene (column) and stops tracks whose
-        cell is empty. When cells play on rather than loop, the ones that a chain
+        cell is empty. A merged cell belongs to every column it covers. When cells play on rather than loop, the ones that a chain
         in the same scene hands over to are left to the chain. */
     void launchScene (te::Scene&);
 

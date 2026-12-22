@@ -89,10 +89,11 @@ SongStrip::SongStrip (te::Edit& e)
         repaint();
     };
 
-    for (int bars : { 1, 2, 4, 8, 16 })
+    for (int bars : { 1, 2, 3, 4, 8, 16 })
         sliceBox.addItem (juce::String (bars) + (bars == 1 ? " bar" : " bars"), bars);
 
-    sliceBox.setSelectedId (4, juce::dontSendNotification);
+    // Single bars, to be merged into longer loops in the grid
+    sliceBox.setSelectedId (1, juce::dontSendNotification);
     sliceBox.onChange = [this] { plan.barsPerSlice = sliceBox.getSelectedId(); updateInfo(); repaint(); };
 
     chopRowButton.setTooltip ("Put the sections into one track's cells, left to right, so they play one after another");

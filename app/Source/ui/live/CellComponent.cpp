@@ -151,6 +151,39 @@ void CellComponent::paint (juce::Graphics& g)
         }
     }
 
+    if (auto wc = getWaveClip())
+    {
+        // Where a merged cell's bars meet
+        if (merge::getSpan (*wc) > 1)
+        {
+            g.setColour (juce::Colours::black.withAlpha (0.35f));
+
+            for (double end : merge::getPartEnds (*wc))
+                if (end < 0.999)
+                    g.fillRect (r.getX() + r.getWidth() * (float) end - 0.5f, r.getY() + 2.0f, 1.0f, r.getHeight() - 4.0f);
+        }
+
+        // The edge to drag
+        if (isMouseOver() && canResize (*wc))
+        {
+            g.setColour (theme::text.withAlpha (dragSizes.empty() ? 0.45f : 0.9f));
+            g.fillRoundedRectangle (r.withLeft (r.getRight() - 5.0f).reduced (1.0f, 13.0f), 1.5f);
+        }
+    }
+
+    if (! dragSizes.empty())
+    {
+        for (auto& size : dragSizes)
+            if (size.span == dragSpan)
+            {
+                g.setColour (theme::text);
+                g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
+                g.drawText (juce::String (size.bars) + (size.bars == 1 ? " bar" : " bars"), r, juce::Justification::centred);
+            }
+
+        return;
+    }
+
     g.setColour (theme::text);
     g.setFont (juce::FontOptions (12.5f, juce::Font::bold));
     g.drawFittedText (clip->getName(), r.reduced (6.0f, 4.0f).toNearestInt().withTrimmedBottom (14).withTrimmedRight (12),
@@ -171,6 +204,61 @@ void CellComponent::paint (juce::Graphics& g)
     }
 }
 
+/** Whether dragging the cell's edge would do anything. While its stems are being
+    extracted a cell keeps its length, because the stems are made to fit it. */
+bool CellComponent::canResize (te::WaveAudioClip& clip)
+{
+    return ! dragSizes.empty()
+        || (! stemExtractor.isWaitingOrRunning (clip.itemID) && merge::getPossibleSizes (clip).size() > 1);
+}
+
+bool CellComponent::isOnEdge (const juce::MouseEvent& e)
+{
+    auto wc = getWaveClip();
+    return wc != nullptr && e.x >= getWidth() - 10 && canResize (*wc);
+}
+
+void CellComponent::mouseMove (const juce::MouseEvent& e)
+{
+    setMouseCursor (isOnEdge (e) ? juce::MouseCursor::LeftRightResizeCursor : juce::MouseCursor::NormalCursor);
+}
+
+void CellComponent::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragSizes.empty())
+        return;
+
+    // The possible size whose edge is nearest to the mouse
+    const double wanted = e.x / (double) theme::cellWidth;
+    auto nearest = dragSizes.front();
+
+    for (auto& size : dragSizes)
+        if (std::abs (size.span - wanted) < std::abs (nearest.span - wanted))
+            nearest = size;
+
+    if (nearest.span == dragSpan)
+        return;
+
+    dragSpan = nearest.span;
+
+    if (onSpanPreview)
+        onSpanPreview (dragSpan);
+}
+
+void CellComponent::mouseUp (const juce::MouseEvent&)
+{
+    if (dragSizes.empty())
+        return;
+
+    dragSizes.clear();
+
+    if (auto wc = getWaveClip())
+        merge::setSpan (*wc, dragSpan);
+
+    if (onSpanPreview)
+        onSpanPreview (0);
+}
+
 void CellComponent::mouseDown (const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu())
@@ -184,6 +272,14 @@ void CellComponent::mouseDown (const juce::MouseEvent& e)
     if (clip == nullptr)
     {
         chooseFile();
+        return;
+    }
+
+    if (isOnEdge (e))
+    {
+        dragSizes = merge::getPossibleSizes (*getWaveClip());
+        dragSpan = merge::getSpan (*clip);
+        repaint();
         return;
     }
 
@@ -226,7 +322,7 @@ void CellComponent::showMenu()
         juce::PopupMenu loopMenu;
         const int current = cliploader::getLoopBars (*wc);
 
-        for (int bars : { 1, 2, 4, 8, 16 })
+        for (int bars : { 1, 2, 3, 4, 8, 16 })
             loopMenu.addItem (juce::String (bars) + (bars == 1 ? " bar" : " bars"), true, bars == current,
                               [safeThis, bars]
                               {
@@ -237,6 +333,8 @@ void CellComponent::showMenu()
 
         m.addSubMenu ("Loop length", loopMenu);
         m.addSeparator();
+        addMergeItems (m, *wc);
+        m.addSeparator();
         addStemItems (m, *wc);
         m.addSeparator();
         addLibraryItems (m);
@@ -245,6 +343,51 @@ void CellComponent::showMenu()
     }
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this));
+}
+
+void CellComponent::addMergeItems (juce::PopupMenu& m, te::WaveAudioClip& clip)
+{
+    auto safeThis = juce::Component::SafePointer<CellComponent> (this);
+
+    if (stemExtractor.isWaitingOrRunning (clip.itemID))
+    {
+        m.addItem ("Merge (after the stems are done)", false, false, nullptr);
+        return;
+    }
+
+    const int span = merge::getSpan (clip);
+    const auto sizes = merge::getPossibleSizes (clip);
+
+    for (auto& size : sizes)
+        if (size.span > span)
+            m.addItem ("Merge with the next " + (size.span - span == 1 ? juce::String ("cell") : juce::String (size.span - span) + " cells")
+                           + " (" + juce::String (size.bars) + " bars)",
+                       [safeThis, wanted = size.span]
+                       {
+                           if (safeThis)
+                               if (auto c = safeThis->getWaveClip())
+                                   merge::setSpan (*c, wanted);
+                       });
+
+    if (sizes.back().span == span)
+        m.addItem ("Merge with the next cell (" + merge::getReasonNotToGrow (clip) + ")", false, false, nullptr);
+
+    if (auto previous = merge::getMergeablePrevious (clip); previous != nullptr && ! stemExtractor.isWaitingOrRunning (previous->itemID))
+        m.addItem ("Merge with the cell before it", [safeThis]
+        {
+            if (safeThis)
+                if (auto c = safeThis->getWaveClip())
+                    if (auto p = merge::getMergeablePrevious (*c))
+                        merge::setSpan (*p, merge::getSpan (*p) + merge::getSpan (*c));
+        });
+
+    if (sizes.front().span < span)
+        m.addItem ("Split into separate cells again", [safeThis]
+        {
+            if (safeThis)
+                if (auto c = safeThis->getWaveClip())
+                    merge::setSpan (*c, 1);
+        });
 }
 
 void CellComponent::addLibraryItems (juce::PopupMenu& m)
