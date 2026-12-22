@@ -24,9 +24,13 @@ analysis service (beat tracking, chords, audio-to-MIDI) joins in phase 2.
 - Song strip along the bottom: load a whole recording (or drop one on it). The
   app finds its beats and bar lines (a built-in onset/tempo tracker; tempo
   drift is followed), draws them on the waveform, and lets you move the bar
-  start or set a fixed tempo instead. Pick a section length and chop the song
-  at its bar lines along a row (sections in order) or into a column (sections stacked,
-  playing together). Sections point into the same file, nothing is copied.
+  start or set a fixed tempo instead. Chop the song at its bar lines along a row
+  (sections in order) or into a column (sections stacked, playing together), in
+  single bars or longer sections. Sections point into the same file, nothing is
+  copied.
+- Merge single bars into loops of 2, 3 or 4 bars: drag the right edge of a cell
+  over its neighbours, or right-click it. Drag back to split them again. See
+  [Merging bars into loops](#merging-bars-into-loops).
 - "Loop cells" in the top bar is on by default. Turn it off and the sections of a
   row play once and hand over to the next on the beat, so the song plays through.
   It can be switched while playing.
@@ -100,6 +104,24 @@ Git for Windows must be installed and on the PATH for the download to work.
 The presets build two files at a time (`"jobs": 2`), because the engine's
 source files are large and the MSVC compiler runs out of heap space when one is
 compiled per core on a PC with little RAM. With 32 GB or more, raise `jobs`.
+
+## Merging bars into loops
+
+1. Load a song in the strip at the bottom, leave **Section** on 1 bar and click
+   **Chop along row...**. Every bar becomes a cell.
+2. Move the mouse to the right edge of a cell, where a light grip appears, and drag
+   it over the cells to its right. The cell shows how many bars the loop will have.
+   Let go to merge them. Right-clicking the cell and choosing **Merge with the
+   next cell** does the same.
+3. To undo it, drag the edge back to the left, or right-click the cell and choose
+   **Split into separate cells again**. Every bar comes back as it was.
+
+A merged cell covers the columns of its bars, and the play button of any of those
+columns plays it from its start. A loop can be 4 bars at most, and only cells that
+follow each other in the same recording can be merged.
+
+Merge before extracting stems. A cell that has stems keeps its length, because the
+stems were made to fit it.
 
 ## Extracting stems
 
@@ -244,6 +266,7 @@ app/Source/
   ui/live/TracksView.*   The Live tracks view (lanes with meters)
   ui/live/SongStrip.*    Bottom strip: load a song, see its beats, chop it into cells
   engine/SongChopper.*   Cutting a recording at its bar lines into section clips
+  engine/CellMerge.*     Merging neighbouring cells into longer loops, and splitting them
   engine/BeatDetector.*  Beat, tempo and bar-line detection
   engine/StemTools.*     Sets up and runs the Python helper that splits audio
   engine/StemExtractor.* Queue of cells to split, and where their stems go
@@ -263,7 +286,7 @@ library/                 The Python helper that analyses cells (analyse.py), its
 To build the checks, configure with `-DTVAND_BUILD_TESTS=ON` and run
 `TVANDBeatTest` (generated drum patterns), `TVANDChainTest <song.wav>`
 (plays a chopped song through the engine offline) and `TVANDStemTest` (puts
-stems into the grid and plays them; runs the real extraction too when
+stems into the grid and plays them, and merges and splits cells; runs the real extraction too when
 `TVAND_STEMS_PYTHON` is set), and `TVANDLibraryTest` (files cells and loads them
 back; runs the real analysis too when that variable is set).
 
