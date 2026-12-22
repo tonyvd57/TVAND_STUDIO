@@ -7,10 +7,11 @@ namespace te = tracktion;
 /**
     One cell of the Live grid: a clip slot at track (row) x scene (column).
 
-    Click a filled cell to launch it (or stop it if it is playing), click an
-    empty cell to load an audio file into it, drop a file on it, or right-click
-    for tempo and loop-length settings. Phase 2 adds "search the library"
-    to the same menu.
+    Click a filled cell to loop it (or stop it if it is playing), Shift+click
+    it to stop the other rows and hear it by itself, click an empty cell to
+    load an audio file into it, drop a file on it, or right-click for tempo
+    and loop-length settings. Phase 2 adds "search the library" to the same
+    menu.
 */
 class CellComponent : public juce::Component,
                       public juce::FileDragAndDropTarget,

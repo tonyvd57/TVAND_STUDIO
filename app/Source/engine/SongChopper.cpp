@@ -140,7 +140,11 @@ te::WaveAudioClip::Ptr insertSection (te::ClipSlot& slot, const Plan& plan, cons
         return nullptr;
 
     const auto name = plan.file.getFileNameWithoutExtension() + " " + juce::String (sliceIndex + 1);
-    const auto beats = te::BeatDuration::fromBeats (section.beats);
+
+    // The tail of a recording rarely ends on a bar line. Fill it up with silence
+    // to a whole bar, so it stays in time with the other cells when it loops.
+    const double wholeBars = std::ceil (section.beats / plan.beatsPerBar - 0.01);
+    const auto beats = te::BeatDuration::fromBeats (juce::jmax (1.0, wholeBars) * plan.beatsPerBar);
 
     auto clip = te::insertWaveClip (slot, name, plan.file,
                                     te::createClipPosition (edit.tempoSequence, te::BeatRange { te::BeatPosition(), beats }),

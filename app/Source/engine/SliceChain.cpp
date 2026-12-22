@@ -3,9 +3,25 @@
 namespace chain
 {
 
+static const juce::Identifier playsOnId ("tvandCellsPlayOn");
 static const juce::Identifier playsOnceId ("tvandPlaysOnce");
 static const juce::Identifier nextTrackId ("tvandNextTrack");
 static const juce::Identifier nextSceneId ("tvandNextScene");
+
+void setPlaysOn (te::Edit& edit, bool shouldPlayOn)
+{
+    if (shouldPlayOn == playsOn (edit))
+        return;
+
+    // A playback setting, like the metronome, so not something to undo
+    edit.state.setProperty (playsOnId, shouldPlayOn, nullptr);
+    edit.markAsChanged();
+}
+
+bool playsOn (te::Edit& edit)
+{
+    return (bool) edit.state.getProperty (playsOnId, false);
+}
 
 void setPlaysOnce (te::Clip& clip, bool shouldPlayOnce)
 {
@@ -98,7 +114,7 @@ void SliceSequencer::timerCallback()
 
 void SliceSequencer::checkNow()
 {
-    if (! edit.getTransport().isPlaying())
+    if (! edit.getTransport().isPlaying() || ! chain::playsOn (edit))
         return;
 
     constexpr double leadBeats = 1.0;   // queue the hand-over this long before the end
@@ -127,17 +143,26 @@ void SliceSequencer::checkNow()
             const double length = clip->isLooping() ? clip->getLoopRangeBeats().getLength().inBeats()
                                                     : clip->getLengthInBeats().inBeats();
 
-            if (length <= 0.0 || played->v.getLength().inBeats() < length - leadBeats)
+            if (length <= 0.0)
+                continue;
+
+            // The cell may have looped a few times before it was told to play on,
+            // so it hands over at the end of the pass it is in now
+            const double playedBeats = played->v.getLength().inBeats();
+            const double passes = std::floor (playedBeats / length) + 1.0;
+            const double endBeat = start + passes * length;
+
+            if (playedBeats < passes * length - leadBeats)
                 continue;
 
             auto it = handled.find (clip->itemID);
 
-            if (it != handled.end() && std::abs (it->second - start) < 0.001)
-                continue;   // already queued for this play-through
+            if (it != handled.end() && std::abs (it->second - endBeat) < 0.001)
+                continue;   // already queued
 
-            handled[clip->itemID] = start;
+            handled[clip->itemID] = endBeat;
 
-            const te::MonotonicBeat end { te::BeatPosition::fromBeats (start + length) };
+            const te::MonotonicBeat end { te::BeatPosition::fromBeats (endBeat) };
 
             if (auto next = chain::getNextClip (*clip))
             {

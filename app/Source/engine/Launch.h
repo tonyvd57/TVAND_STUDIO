@@ -22,11 +22,16 @@ namespace launch
         track, and starts the transport if it isn't running. */
     void launchClip (te::Clip&);
 
+    /** Starts the clip like launchClip, unless it is playing already, and stops
+        the cells on all other tracks, so only this one is heard. */
+    void launchClipAlone (te::Clip&);
+
     /** Stops the clip at the next quantise point. */
     void stopClip (te::Clip&);
 
     /** Launches every filled cell in the scene (column) and stops tracks whose
-        cell is empty. Cells that a chain hands over to are left to the chain. */
+        cell is empty. When cells play on rather than loop, the ones that a chain
+        in the same scene hands over to are left to the chain. */
     void launchScene (te::Scene&);
 
     /** Stops whatever is playing or queued on the track. */
