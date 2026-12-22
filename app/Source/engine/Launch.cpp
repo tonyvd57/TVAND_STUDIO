@@ -112,6 +112,17 @@ void launchClip (te::Clip& clip)
         edit.getTransport().play (false);
 }
 
+void launchClipAlone (te::Clip& clip)
+{
+    for (auto track : te::getAudioTracks (clip.edit))
+        if (track != clip.getTrack())
+            stopTrack (*track);
+
+    if (auto lh = clip.getLaunchHandle())
+        if (! isPlayQueued (*lh) && (! isPlaying (*lh) || isStopQueued (*lh)))
+            launchClip (clip);
+}
+
 void stopClip (te::Clip& clip)
 {
     if (auto lh = clip.getLaunchHandle())
@@ -125,6 +136,7 @@ void launchScene (te::Scene& scene)
     const bool wasStopped = ! edit.getTransport().isPlaying();
 
     startTransportIfStopped (edit);
+    const bool playsOn = chain::playsOn (edit);
 
     for (auto track : te::getAudioTracks (edit))
     {
@@ -133,7 +145,7 @@ void launchScene (te::Scene& scene)
         te::Clip* target = slot != nullptr ? slot->getClip() : nullptr;
 
         // A cell that a chain hands over to is started by the chain, not here
-        const bool follower = slot != nullptr && chain::isFollowerInScene (*slot);
+        const bool follower = playsOn && slot != nullptr && chain::isFollowerInScene (*slot);
 
         for (int i = 0; i < slots.size(); ++i)
         {

@@ -82,8 +82,8 @@ void CellComponent::paint (juce::Graphics& g)
     g.setColour (edge);
     g.drawRoundedRectangle (r, 4.0f, edgeWidth);
 
-    // A chained section plays once then hands over to the right, or stops at the end of the chain
-    if (chain::playsOnce (*clip))
+    // When cells play on, a chained section plays once then hands over to the right, or stops at the end of the chain
+    if (chain::playsOn (clip->edit) && chain::playsOnce (*clip))
     {
         auto mark = r.reduced (5.0f).removeFromTop (12.0f).removeFromRight (12.0f);
         g.setColour (theme::text.withAlpha (0.8f));
@@ -136,6 +136,12 @@ void CellComponent::mouseDown (const juce::MouseEvent& e)
         return;
     }
 
+    if (e.mods.isShiftDown())
+    {
+        launch::launchClipAlone (*clip);
+        return;
+    }
+
     if (auto lh = clip->getLaunchHandle())
     {
         if (launch::isPlaying (*lh) || launch::isPlayQueued (*lh))
@@ -155,6 +161,13 @@ void CellComponent::showMenu()
 
     if (auto wc = getWaveClip())
     {
+        m.addItem ("Play only this cell (Shift+click)", [safeThis]
+        {
+            if (safeThis)
+                if (auto c = safeThis->getWaveClip())
+                    launch::launchClipAlone (*c);
+        });
+
         m.addSeparator();
         m.addItem ("Source tempo: " + juce::String (cliploader::getSourceBpm (*wc), 1) + " bpm...",
                    [safeThis] { if (safeThis) safeThis->askForSourceBpm(); });

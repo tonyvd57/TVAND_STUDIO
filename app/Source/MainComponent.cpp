@@ -13,7 +13,7 @@ MainComponent::MainComponent()
     rebuildViews();
 
     setWantsKeyboardFocus (true);
-    setSize (1180, 620);
+    setSize (1270, 620);
 }
 
 MainComponent::~MainComponent()

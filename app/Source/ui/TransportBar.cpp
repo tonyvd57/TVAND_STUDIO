@@ -1,6 +1,7 @@
 #include "TransportBar.h"
 #include "engine/StudioEngine.h"
 #include "engine/Launch.h"
+#include "engine/SliceChain.h"
 #include "ui/Theme.h"
 
 TransportBar::TransportBar (StudioEngine& s)
@@ -16,6 +17,7 @@ TransportBar::TransportBar (StudioEngine& s)
     addAndMakeVisible (tempoLabel);
     addAndMakeVisible (quantiseBox);
     addAndMakeVisible (metronomeButton);
+    addAndMakeVisible (loopCellsButton);
 
     newButton.onClick  = [this] { newSong(); };
     openButton.onClick = [this] { openSong(); };
@@ -52,6 +54,10 @@ TransportBar::TransportBar (StudioEngine& s)
             getEdit().getLaunchQuantisation().type = *type;
     };
 
+    loopCellsButton.setTooltip ("On: every cell repeats until you stop it. Off: sections made with \"Chop along row\" "
+                                "play once and carry on into the next one.");
+    loopCellsButton.onClick = [this] { chain::setPlaysOn (getEdit(), ! loopCellsButton.getToggleState()); };
+
     gridButton.setClickingTogglesState (false);
     tracksButton.setClickingTogglesState (false);
     gridButton.setConnectedEdges (juce::Button::ConnectedOnRight);
@@ -86,6 +92,7 @@ void TransportBar::songChanged()
 
     quantiseBox.setText (te::getName (edit.getLaunchQuantisation().type), juce::dontSendNotification);
     metronomeButton.getToggleStateValue().referTo (edit.clickTrackEnabled.getPropertyAsValue());
+    loopCellsButton.setToggleState (! chain::playsOn (edit), juce::dontSendNotification);
     songLabel.setText (studio.getSongFile().getFileNameWithoutExtension(), juce::dontSendNotification);
     changeListenerCallback (nullptr);
 }
@@ -198,7 +205,8 @@ void TransportBar::resized()
     tempoLabel.setBounds (r.removeFromLeft (32));
     tempoSlider.setBounds (r.removeFromLeft (108)); r.removeFromLeft (gap * 2);
     quantiseBox.setBounds (r.removeFromLeft (110)); r.removeFromLeft (gap);
-    metronomeButton.setBounds (r.removeFromLeft (64)); r.removeFromLeft (gap * 3);
+    metronomeButton.setBounds (r.removeFromLeft (64)); r.removeFromLeft (gap);
+    loopCellsButton.setBounds (r.removeFromLeft (100)); r.removeFromLeft (gap * 2);
 
     audioButton.setBounds (r.removeFromRight (70)); r.removeFromRight (gap * 2);
     tracksButton.setBounds (r.removeFromRight (64));

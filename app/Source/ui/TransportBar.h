@@ -7,7 +7,7 @@ class StudioEngine;
 
 /**
     The bar along the top: song file buttons, play/stop, position, tempo,
-    launch quantisation, metronome, the Grid/Tracks switch and audio settings.
+    launch quantisation, metronome, whether cells loop, the Grid/Tracks switch and audio settings.
 */
 class TransportBar : public juce::Component,
                      private juce::ChangeListener,
@@ -41,6 +41,7 @@ private:
     juce::Label tempoLabel { {}, "BPM" };
     juce::ComboBox quantiseBox;
     juce::ToggleButton metronomeButton { "Click" };
+    juce::ToggleButton loopCellsButton { "Loop cells" };
     juce::TextButton gridButton { "Grid" }, tracksButton { "Tracks" };
     juce::TextButton audioButton { "Audio..." };
     std::unique_ptr<juce::FileChooser> chooser;

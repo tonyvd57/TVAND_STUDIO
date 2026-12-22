@@ -265,6 +265,7 @@ int main()
             return s;
         };
 
+        chain::setPlaysOn (*edit, true);    // sections hand over rather than loop
         SliceSequencer sequencer (*edit);
         SoundCard card (audio);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
