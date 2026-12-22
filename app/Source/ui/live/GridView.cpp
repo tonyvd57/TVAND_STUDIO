@@ -155,8 +155,8 @@ private:
 };
 
 //==============================================================================
-GridView::GridView (te::Edit& e, StemExtractor& s)
-    : edit (e), stemExtractor (s)
+GridView::GridView (te::Edit& e, StemExtractor& s, Library& l, LibraryAnalyser& a)
+    : edit (e), stemExtractor (s), library (l), analyser (a)
 {
     addAndMakeVisible (stopAllButton);
     stopAllButton.setTooltip ("Stop all cells");
@@ -257,7 +257,7 @@ void GridView::rebuild()
         for (int col = 0; col < numScenes; ++col)
             if (auto slot = slots[col])
             {
-                auto cell = cells.add (new CellComponent (*slot, stemExtractor));
+                auto cell = cells.add (new CellComponent (*slot, stemExtractor, library, analyser));
                 cell->onChop = [this] (te::WaveAudioClip& clip) { if (onChopCell) onChopCell (clip); };
                 addAndMakeVisible (cell);
             }

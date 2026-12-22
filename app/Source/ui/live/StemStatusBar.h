@@ -1,15 +1,16 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include "engine/StemExtractor.h"
+#include "engine/BackgroundWork.h"
 
-/** A line above the song strip that shows how the stem extraction is going,
+/** A line above the song strip that shows how work in the background is going,
     with a button to cancel it. Hidden while there is nothing to do. */
 class StemStatusBar : public juce::Component,
                       private juce::ChangeListener
 {
 public:
-    explicit StemStatusBar (StemExtractor&);
+    /** errorTitle is the heading of the message when something couldn't be done. */
+    StemStatusBar (BackgroundWork&, const juce::String& errorTitle);
     ~StemStatusBar() override;
 
     void paint (juce::Graphics&) override;
@@ -21,7 +22,7 @@ public:
     static constexpr int preferredHeight = 28;
 
 private:
-    StemExtractor& extractor;
+    BackgroundWork& work;
     juce::TextButton cancelButton { "Cancel" };
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override;

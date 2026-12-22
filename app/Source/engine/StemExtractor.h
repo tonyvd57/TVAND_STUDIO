@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <deque>
+#include "BackgroundWork.h"
 #include "StemTools.h"
 
 namespace te = tracktion;
@@ -26,6 +27,13 @@ namespace stems
     /** True if the clip was made by placeStems. */
     bool isStem (te::Clip&);
 
+    /** The cell that this stem was split from, if it is still in the grid. */
+    te::Clip* getMasterOf (te::Clip& stem);
+
+    /** The instrument on this stem as the engine named it, or nothing when the
+        engine only knows that it is none of the others. */
+    juce::String getInstrumentOf (te::Clip& stem);
+
     /** True if this engine has already made stems of the cell. */
     bool hasStemsFrom (te::Clip& master, stemtools::Engine);
 
@@ -36,7 +44,7 @@ namespace stems
 /** Extracts stems from cells in the background, one cell after another, and
     puts them into the grid. Sends a change message when its status changes.
     Belongs to one song: deleting it stops the work. */
-class StemExtractor : public juce::ChangeBroadcaster,
+class StemExtractor : public BackgroundWork,
                       private juce::Thread
 {
 public:
@@ -48,20 +56,16 @@ public:
     void extract (te::WaveAudioClip&, stemtools::Engine);
 
     /** Stops the current cell and forgets the waiting ones. */
-    void cancel();
+    void cancel() override;
 
-    bool isBusy() const                             { return ! queue.empty(); }
+    bool isBusy() const override                    { return ! queue.empty(); }
     bool isWaitingOrRunning (te::EditItemID) const;
 
     /** True if a cell for this engine is in the queue, so its set-up is under way or done. */
     bool isUsing (stemtools::Engine) const;
 
-    /** A line for the status bar, and how far the current step is (0..1). */
-    juce::String getStatusText() const;
-    double getProgress() const                      { return progress; }
-
-    /** Called with a message when a cell couldn't be done. */
-    std::function<void (const juce::String&)> onError;
+    juce::String getStatusText() const override;
+    double getProgress() const override             { return progress; }
 
 private:
     JUCE_DECLARE_WEAK_REFERENCEABLE (StemExtractor)

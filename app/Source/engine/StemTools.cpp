@@ -1,6 +1,7 @@
 #include "StemTools.h"
 #include <StemFiles.h>
 #include <atomic>
+#include <mutex>
 #include <thread>
 
 namespace stemtools
@@ -13,10 +14,11 @@ struct Installation
     // installation is brought up to date the next time stems are used.
     const char* version;
 
-    const char* option;             // what stems.py calls the engine
+    const char* option;             // what stems.py calls the engine, if it runs it
     const char* venv;               // its folder of Python packages
     const char* readyMarker;
     const char* displayName;
+    const char* models;             // what the last step of the set-up downloads
     juce::int64 spaceNeeded;        // while installing
     const char* spaceText;
 };
@@ -24,12 +26,22 @@ struct Installation
 static const Installation& getInstallation (Engine engine)
 {
     static constexpr juce::int64 megabyte = 1024 * 1024;
-    static const Installation demucs   { "1", "demucs", "venv", "ready.txt", "Demucs", 2500 * megabyte,
+    static const Installation demucs   { "1", "demucs", "venv", "ready.txt", "Demucs", "the separation models", 2500 * megabyte,
                                          "The set-up needs 2.5 GB while it runs, and keeps about 1 GB." };
-    static const Installation deformer { "1", "deformer", "venv-deformer", "ready-deformer.txt", "DeFormer", 4500 * megabyte,
+    static const Installation deformer { "1", "deformer", "venv-deformer", "ready-deformer.txt", "DeFormer", "the separation models", 4500 * megabyte,
                                          "The set-up needs 4.5 GB while it runs, and keeps about 3.5 GB." };
 
-    return engine == Engine::deformer ? deformer : demucs;
+    static const Installation analyser { "1", nullptr, "venv-analyser", "ready-analyser.txt", "the analyser", "the music model", 600 * megabyte,
+                                         "The set-up needs 600 MB while it runs, and keeps about 250 MB." };
+
+    switch (engine)
+    {
+        case Engine::deformer:  return deformer;
+        case Engine::analyser:  return analyser;
+        case Engine::demucs:    break;
+    }
+
+    return demucs;
 }
 
 // uv installs Python and the packages. This is its official Windows build from PyPI.
@@ -81,7 +93,7 @@ static juce::File getPython (Engine engine)
 bool isReady (Engine engine)
 {
     if (getPythonOverride().isNotEmpty())
-        return engine == Engine::demucs || getHomeFolder().getChildFile ("deformer/deformer_s.pt").existsAsFile();
+        return engine != Engine::deformer || getHomeFolder().getChildFile ("deformer/deformer_s.pt").existsAsFile();
 
     return getReadyMarker (engine).loadFileAsString().trim() == getInstallation (engine).version
         && getPython (engine).existsAsFile();
@@ -171,21 +183,42 @@ static juce::Result run (const juce::StringArray& command, const ShouldStop& sho
     return juce::Result::ok();
 }
 
-/** Runs stems.py, turning its ERROR line into the result. */
+/** Writes the engine's script and what it needs next to each other. This happens every
+    time, so that they always match this version of the app. Returns the script. */
+static juce::File writeScripts (Engine engine)
+{
+    const auto home = getHomeFolder();
+    auto write = [&home] (const char* name, const char* data, int size)
+    {
+        return home.getChildFile (name).replaceWithData (data, (size_t) size);
+    };
+
+    if (! home.createDirectory())
+        return {};
+
+    if (engine == Engine::analyser)
+        return write ("analyse.py", StemFiles::analyse_py, StemFiles::analyse_pySize)
+                && write ("instruments.npz", StemFiles::instruments_npz, StemFiles::instruments_npzSize) ? home.getChildFile ("analyse.py") : juce::File();
+
+    return write ("stems.py", StemFiles::stems_py, StemFiles::stems_pySize)
+            && write ("deformer_stems.py", StemFiles::deformer_stems_py, StemFiles::deformer_stems_pySize) ? home.getChildFile ("stems.py") : juce::File();
+}
+
+/** Runs the engine's script, turning its ERROR line into the result. */
 static juce::Result runHelper (Engine engine, const juce::StringArray& args, const ShouldStop& shouldStop,
                                const std::function<void (const juce::String& word, const juce::String& rest)>& onMessage)
 {
-    // Written out every time, so the scripts always match this version of the app
-    const auto script = getHomeFolder().getChildFile ("stems.py");
+    const auto script = writeScripts (engine);
 
-    if (! getHomeFolder().createDirectory()
-        || ! script.replaceWithData (StemFiles::stems_py, (size_t) StemFiles::stems_pySize)
-        || ! script.getSiblingFile ("deformer_stems.py").replaceWithData (StemFiles::deformer_stems_py,
-                                                                          (size_t) StemFiles::deformer_stems_pySize))
+    if (script == juce::File())
         return juce::Result::fail ("Couldn't write to " + getHomeFolder().getFullPathName());
 
     juce::StringArray command { getPython (engine).getFullPathName(), "-I", "-u", "-X", "utf8", script.getFullPathName(),
-                                "--home", getHomeFolder().getFullPathName(), "--engine", getInstallation (engine).option };
+                                "--home", getHomeFolder().getFullPathName() };
+
+    if (const auto option = getInstallation (engine).option)
+        command.addArray ({ "--engine", option });
+
     command.addArray (args);
 
     juce::String error;
@@ -207,7 +240,7 @@ static juce::Result runHelper (Engine engine, const juce::StringArray& args, con
     if (result.failed())
         return result;
 
-    return done ? juce::Result::ok() : juce::Result::fail ("The stem helper stopped before it was finished");
+    return done ? juce::Result::ok() : juce::Result::fail ("The helper stopped before it was finished");
 }
 
 //==============================================================================
@@ -295,6 +328,19 @@ juce::Result setUp (Engine engine, const OnProgress& onProgress, const ShouldSto
     const auto& installation = getInstallation (engine);
     const juce::String name (installation.displayName);
 
+    // The engines share the installer and its downloads, and stems and cells are worked
+    // on at the same time, so a second set-up waits for the first
+    static std::timed_mutex oneAtATime;
+    std::unique_lock<std::timed_mutex> lock (oneAtATime, std::defer_lock);
+
+    while (! lock.try_lock_for (std::chrono::milliseconds (200)))
+    {
+        onProgress ("Waiting for the other set-up", 0.0);
+
+        if (shouldStop())
+            return juce::Result::fail (cancelled);
+    }
+
     if (engine == Engine::deformer)
         if (auto r = checkGraphicsCard (shouldStop); r.failed())
             return r;
@@ -345,9 +391,9 @@ juce::Result setUp (Engine engine, const OnProgress& onProgress, const ShouldSto
 
     onProgress ("Downloading " + name + " (the longest step)", 0.2);
     const auto requirements = home.getChildFile ("requirements.txt");
-    const bool written = engine == Engine::deformer
-                             ? requirements.replaceWithData (StemFiles::requirements_deformer_txt, (size_t) StemFiles::requirements_deformer_txtSize)
-                             : requirements.replaceWithData (StemFiles::requirements_txt, (size_t) StemFiles::requirements_txtSize);
+    const bool written = engine == Engine::deformer ? requirements.replaceWithData (StemFiles::requirements_deformer_txt, (size_t) StemFiles::requirements_deformer_txtSize)
+                       : engine == Engine::analyser ? requirements.replaceWithData (StemFiles::requirements_library_txt, (size_t) StemFiles::requirements_library_txtSize)
+                                                    : requirements.replaceWithData (StemFiles::requirements_txt, (size_t) StemFiles::requirements_txtSize);
 
     if (! written)
         return juce::Result::fail ("Couldn't write " + requirements.getFullPathName());
@@ -363,12 +409,13 @@ juce::Result setUp (Engine engine, const OnProgress& onProgress, const ShouldSto
     if (auto r = run (command, shouldStop); r.failed())
         return r;
 
-    onProgress ("Downloading the separation models", 0.7);
+    const auto downloading = "Downloading " + juce::String (installation.models);
+    onProgress (downloading, 0.7);
 
     if (auto r = runHelper (engine, { "download" }, shouldStop, [&] (const juce::String& word, const juce::String& rest)
                             {
                                 if (word == "PROGRESS")
-                                    onProgress ("Downloading the separation models", 0.7 + 0.3 * rest.getDoubleValue());
+                                    onProgress (downloading, 0.7 + 0.3 * rest.getDoubleValue());
                             });
         r.failed())
         return r;
@@ -416,6 +463,55 @@ juce::Result separate (Engine engine, const juce::File& wav, juce::int64 start, 
         return juce::Result::fail ("No separate instruments were found in this cell.");
 
     return r;
+}
+
+juce::Result describe (const juce::File& cellsFile, const std::function<void (int, const Description&)>& onDescription,
+                       const OnProgress& onProgress, const ShouldStop& shouldStop)
+{
+    auto toStrings = [] (const juce::var& list)
+    {
+        juce::StringArray strings;
+
+        if (auto array = list.getArray())
+            for (auto& item : *array)
+                strings.add (item.toString());
+
+        return strings;
+    };
+
+    return runHelper (Engine::analyser, { "analyse", cellsFile.getFullPathName() }, shouldStop,
+                      [&] (const juce::String& word, const juce::String& rest)
+    {
+        if (word == "PROGRESS")
+        {
+            onProgress ("Listening", rest.getDoubleValue());
+            return;
+        }
+
+        const auto content = rest.fromFirstOccurrenceOf (" ", false, false);
+        Description d;
+
+        if (word == "FAILED")
+        {
+            d.error = content;
+        }
+        else if (word == "RESULT")
+        {
+            const auto json = juce::JSON::parse (content);
+            d.done = true;
+            d.loopScore = json["loop_score"];
+            d.loopNotes = toStrings (json["loop_notes"]);
+            d.instruments = toStrings (json["instruments"]);
+            d.genre = json["genre"].toString();
+            d.styles = toStrings (json["styles"]);
+        }
+        else
+        {
+            return;
+        }
+
+        onDescription (rest.getIntValue(), d);
+    });
 }
 
 } // namespace stemtools

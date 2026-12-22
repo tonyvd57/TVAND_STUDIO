@@ -32,7 +32,7 @@ private:
     std::unique_ptr<GridView> gridView;
     std::unique_ptr<TracksView> tracksView;
     std::unique_ptr<SongStrip> songStrip;
-    std::unique_ptr<StemStatusBar> stemStatus;
+    std::unique_ptr<StemStatusBar> stemStatus, analysisStatus;
     juce::TooltipWindow tooltips { this };
 
     void rebuildViews();

@@ -281,6 +281,22 @@ bool isStem (te::Clip& clip)
     return clip.state.hasProperty (masterClipId);
 }
 
+te::Clip* getMasterOf (te::Clip& stem)
+{
+    return isStem (stem) ? te::findClipForID (stem.edit, te::EditItemID::fromVar (stem.state[masterClipId])) : nullptr;
+}
+
+juce::String getInstrumentOf (te::Clip& stem)
+{
+    auto track = stem.getTrack();
+
+    if (! isStem (stem) || track == nullptr)
+        return {};
+
+    const auto role = track->state[roleId].toString();
+    return role == "rest" ? juce::String() : nameForRole (role, {});
+}
+
 bool hasStemsFrom (te::Clip& master, stemtools::Engine engine)
 {
     // Stems from before there was a choice don't say, and came from Demucs

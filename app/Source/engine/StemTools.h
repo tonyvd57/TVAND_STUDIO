@@ -4,8 +4,8 @@
 #include <functional>
 
 /**
-    The helper programs that split audio into stems: a private copy of Python
-    with Demucs or DeFormer, kept in the app's own folder and set up by the app
+    The helper programs: a private copy of Python with Demucs or DeFormer to split
+    audio into stems, or with the library's analyser to listen to cells, kept in the app's own folder and set up by the app
     itself. Nothing is installed system-wide, and deleting the folder removes
     it all.
 
@@ -16,7 +16,8 @@ namespace stemtools
     enum class Engine
     {
         demucs,         ///< Drums, bass, vocals and the rest. Runs on any PC.
-        deformer        ///< Up to 12 instruments. Needs an NVIDIA graphics card.
+        deformer,       ///< Up to 12 instruments. Needs an NVIDIA graphics card.
+        analyser        ///< Makes no stems: listens to cells for the library. Runs on any PC.
     };
 
     using ShouldStop = std::function<bool()>;
@@ -32,6 +33,23 @@ namespace stemtools
         after a failure or a cancel, and picks up what is already there. The two
         engines are installed next to each other and don't touch each other. */
     juce::Result setUp (Engine, const OnProgress&, const ShouldStop&);
+
+    /** What the analyser heard in a cell. */
+    struct Description
+    {
+        bool done = false;
+        juce::String error;             ///< Why it isn't done
+        int loopScore = 0;              ///< 1 to 5
+        juce::StringArray loopNotes;    ///< What took points off, the worst first
+        juce::StringArray instruments;
+        juce::String genre;
+        juce::StringArray styles;       ///< Finer than the genre: "Deep House"
+    };
+
+    /** Listens to cells. cellsFile is the list that analyse.py reads; onDescription
+        gets the number of a cell in it with what was heard. */
+    juce::Result describe (const juce::File& cellsFile, const std::function<void (int, const Description&)>& onDescription,
+                           const OnProgress&, const ShouldStop&);
 
     struct Stem
     {
