@@ -1,4 +1,5 @@
 #include "StemExtractor.h"
+#include "CellMerge.h"
 #include "ClipLoader.h"
 #include "Launch.h"
 #include "SliceChain.h"
@@ -114,6 +115,8 @@ static void setUpStemClip (te::WaveAudioClip& clip, te::AudioTrack& track, te::C
     clip.setName (track.getName() + ": " + master.getName());
     clip.state.setProperty (masterClipId, master.itemID.toVar(), um);
     clip.state.setProperty (engineId, engine, um);
+
+    merge::copySpan (master, clip);
 
     // A stem of a chained section plays once and hands over along its own row, like its master
     chain::setPlaysOnce (clip, chain::playsOnce (master));

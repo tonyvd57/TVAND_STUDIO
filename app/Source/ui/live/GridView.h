@@ -15,7 +15,7 @@ namespace te = tracktion;
     CellComponent at each crossing. The play button above a column starts
     every cell in that column together; cells along a row belong to one
     track, so only one of them plays at a time and a song is built by moving
-    left to right.
+    left to right. A merged cell covers the columns of the cells that went into it.
 
     The grid rebuilds itself when tracks, scenes or slots are added or removed
     in the song, so it always mirrors the Edit.
@@ -55,7 +55,12 @@ private:
 
     int numTracks = 0, numScenes = 0;
 
+    bool needsRebuild = false;
+    CellComponent* resizing = nullptr;  ///< The cell whose edge is being dragged
+    int resizingTo = 1;
+
     void rebuild();
+    void layOutCells();
 
     void valueTreeChildAdded (juce::ValueTree&, juce::ValueTree&) override;
     void valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree&, int) override;

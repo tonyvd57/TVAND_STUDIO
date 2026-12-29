@@ -26,6 +26,8 @@ set(SourceFiles
     Source/engine/SongChopper.cpp
     Source/engine/SliceChain.h
     Source/engine/SliceChain.cpp
+    Source/engine/CellMerge.h
+    Source/engine/CellMerge.cpp
     Source/engine/BeatDetector.h
     Source/engine/BeatDetector.cpp
     Source/engine/BackgroundWork.h
@@ -142,6 +144,9 @@ if(TVAND_BUILD_TESTS)
         Tests/ChainTest.cpp
         Source/engine/SongChopper.cpp
         Source/engine/SliceChain.cpp
+        Source/engine/CellMerge.cpp
+        Source/engine/StemExtractor.cpp
+        Source/engine/StemTools.cpp
         Source/engine/Launch.cpp
         Source/engine/ClipLoader.cpp
         Source/engine/BeatDetector.cpp)
@@ -152,12 +157,14 @@ if(TVAND_BUILD_TESTS)
         JUCE_PLUGINHOST_VST3=0
         TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
     target_link_libraries(TVANDChainTest PRIVATE
+        TVANDStemFiles
         tracktion::tracktion_core
         tracktion::tracktion_engine
         tracktion::tracktion_graph
         juce::juce_audio_devices
         juce::juce_audio_processors
         juce::juce_audio_utils
+        juce::juce_cryptography
         juce::juce_dsp
         juce::juce_gui_extra
         juce::juce_recommended_config_flags
@@ -177,6 +184,7 @@ if(TVAND_BUILD_TESTS)
         Source/engine/StemTools.cpp
         Source/engine/SongChopper.cpp
         Source/engine/SliceChain.cpp
+        Source/engine/CellMerge.cpp
         Source/engine/Launch.cpp
         Source/engine/ClipLoader.cpp)
     target_include_directories(TVANDStemTest PRIVATE Source)
@@ -215,6 +223,7 @@ if(TVAND_BUILD_TESTS)
         Source/engine/StemTools.cpp
         Source/engine/SongChopper.cpp
         Source/engine/SliceChain.cpp
+        Source/engine/CellMerge.cpp
         Source/engine/Launch.cpp
         Source/engine/ClipLoader.cpp)
     target_include_directories(TVANDLibraryTest PRIVATE Source)

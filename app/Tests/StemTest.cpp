@@ -2,7 +2,8 @@
     Checks what happens to stems once they exist: that they land in the rows
     under their master, line up with it, chain along their rows, and that a
     column sounds the same as before. The parts of the test song are made
-    here, so this needs neither Demucs nor DeFormer.
+    here, so this needs neither Demucs nor DeFormer. Also checks merging
+    neighbouring cells into longer loops and splitting them again.
 
     When TVAND_STEMS_PYTHON points to a Python with Demucs in it, the real
     extraction runs too, and with DeFormer when its files are in the app's
@@ -12,6 +13,7 @@
 */
 
 #include <JuceHeader.h>
+#include "engine/CellMerge.h"
 #include "engine/ClipLoader.h"
 #include "engine/Launch.h"
 #include "engine/SliceChain.h"
@@ -174,6 +176,136 @@ namespace
             sum += (double) v[i] * v[i];
 
         return to > from ? std::sqrt (sum / (double) (to - from)) : 0.0;
+    }
+
+    /** Chops a song into single bars, merges neighbours and splits them again. */
+    void checkMerging (te::Engine& engine, te::HostedAudioDeviceInterface& audio, const juce::File& folder)
+    {
+        std::printf ("Merging cells\n");
+        const int bar = (int) (sampleRate * 4 * 60.0 / songBpm);
+        const auto song = folder.getChildFile ("bars.wav");
+        writeWav (song, makeDrums (bar * 6), 0, bar * 6);
+
+        auto edit = te::createEmptyEdit (engine, folder.getChildFile ("merge.tvand"));
+        edit->ensureNumberOfAudioTracks (2);
+        edit->tempoSequence.getTempo (0)->setBpm (songBpm);
+        edit->getLaunchQuantisation().type = te::LaunchQType::bar;
+        edit->getTransport().ensureContextAllocated();
+
+        auto slotAt = [&] (int track, int scene) { return te::getAudioTracks (*edit)[track]->getClipSlotList().getClipSlots()[scene]; };
+        auto clipAt = [&] (int track, int scene) { return dynamic_cast<te::WaveAudioClip*> (slotAt (track, scene)->getClip()); };
+
+        /** What a row looks like: for each column the clip's name, chain, length and place in the song. */
+        auto describe = [&] (int track)
+        {
+            juce::StringArray cells;
+
+            for (int i = 0; i < 6; ++i)
+            {
+                auto c = clipAt (track, i);
+                const double seconds = c != nullptr ? 60.0 / cliploader::getSourceBpm (*c) : 0.0;
+                cells.add (c == nullptr ? juce::String ("-")
+                                        : c->getName() + " > " + juce::String (chain::getNext (*c).scene) + " x" + juce::String (merge::getSpan (*c))
+                                              + " @" + juce::String (c->getLoopRangeBeats().getStart().inBeats() * seconds, 4)
+                                              + " +" + juce::String (c->getLoopRangeBeats().getLength().inBeats() * seconds, 4));
+            }
+
+            return cells.joinIntoString ("\n");
+        };
+
+        // The second row's beats wander, as in a real recording
+        for (int row = 0; row < 2; ++row)
+        {
+            chopper::Plan plan;
+            plan.file = song;
+            plan.barsPerSlice = 1;
+            chopper::preparePlan (engine, plan);
+            plan.useFixedGrid (songBpm, 0.0);
+
+            if (row == 1)
+            {
+                juce::Random random (3);
+                auto beats = plan.beatTimes;
+
+                for (size_t i = 1; i < beats.size(); ++i)
+                    beats[i] += random.nextDouble() * 0.03 - 0.015;
+
+                plan.useDetectedBeats (beats, songBpm, 0);
+            }
+
+            check ("the song chops into six bars", chopper::chopAlongTrack (*edit, plan, row) == 6);
+        }
+
+        const auto before = describe (1);
+        auto& cell = *clipAt (1, 1);
+        juce::String sizes;
+
+        for (auto& s : merge::getPossibleSizes (cell))
+            sizes << s.span << ":" << s.bars << " ";
+
+        check ("a bar can grow to 2, 3 and 4 bars and no further", sizes == "1:1 2:2 3:3 4:4 ");
+        check ("merging three cells works", merge::setSpan (cell, 3));
+        check ("the merged cell is three bars long", cliploader::getLoopBars (cell) == 3 && cell.getName() == "bars 2-4");
+        check ("and covers three columns", merge::getSpan (cell) == 3 && clipAt (1, 2) == nullptr && clipAt (1, 3) == nullptr
+                                               && merge::getClipCovering (*slotAt (1, 3)) == &cell && merge::getClipCovering (*slotAt (1, 4)) == clipAt (1, 4));
+        check ("the chain skips the covered columns", chain::getNextClip (*clipAt (1, 0)) == &cell && chain::getNextClip (cell) == clipAt (1, 4));
+        check ("the cell after it can be merged into it", merge::getMergeablePrevious (*clipAt (1, 4)) == &cell);
+        check ("four bars is the limit", merge::setSpan (cell, 4) && merge::getPossibleSizes (cell).back().span == 4
+                                             && merge::getReasonNotToGrow (cell).isNotEmpty());
+        check ("a merged cell can be made shorter", merge::setSpan (cell, 2) && clipAt (1, 3) != nullptr && clipAt (1, 4) != nullptr);
+        check ("two merged cells merge", merge::setSpan (*clipAt (1, 3), 2) && merge::setSpan (cell, 4) && cell.getName() == "bars 2-5");
+
+        const auto saved = edit->state.createCopy();
+        check ("splitting puts every cell back as it was", merge::setSpan (cell, 1) && describe (1) == before);
+        check ("what was merged is saved with the song", saved.toXmlString().contains ("tvandMergedCells"));
+
+        clipAt (1, 2)->removeFromParent();
+        check ("a gap can't be merged", ! merge::setSpan (cell, 2) && merge::getReasonNotToGrow (cell).isNotEmpty());
+
+        // Playback: launching a covered column plays the merged cell, all of it, without gaps
+        SliceSequencer sequencer (*edit);
+        SoundCard card (audio);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+        te::getAudioTracks (*edit)[1]->setMute (true);
+        merge::setSpan (*clipAt (0, 0), 3);
+        launch::launchScene (*edit->getSceneList().getScenes()[1]);
+        const auto merged = fromFirstSound (card.record (sequencer, 13.5));
+        check ("a covered column's play button plays the merged cell", launch::isPlaying (*clipAt (0, 0)->getLaunchHandle()));
+
+        auto hits = findHits (merged, (size_t) (11.9 * sampleRate));
+        double worst = 0.0;
+
+        // Where any loop repeats, the engine may click, which isn't a hit
+        std::erase_if (hits, [] (double h) { return std::abs (h - 6.0) < 0.05; });
+
+        // The hits are on beats 2, 3 and 4 of every bar; the loop comes round after 3 bars
+        for (size_t i = 0; i < hits.size(); ++i)
+            worst = juce::jmax (worst, std::abs ((hits[i] - hits[0]) - ((double) (i / 3) * 2.0 + (double) (i % 3) * 0.5)));
+
+        std::printf ("  %d hits, off by at most %.2f ms\n", (int) hits.size(), worst * 1000.0);
+        check ("a merged cell loops in time", hits.size() == 18 && worst < 0.005);
+
+        // Merging a cell that is playing into the one before it
+        launch::launchClip (*clipAt (0, 3));
+        card.record (sequencer, 2.5);
+        check ("the next cell plays now", launch::isPlaying (*clipAt (0, 3)->getLaunchHandle()));
+        merge::setSpan (*clipAt (0, 0), 4);
+        card.record (sequencer, 2.5);
+        check ("a merged cell takes over from a playing one", launch::isPlaying (*clipAt (0, 0)->getLaunchHandle()));
+        merge::setSpan (*clipAt (0, 0), 2);
+        card.record (sequencer, 0.5);
+        check ("splitting a playing cell keeps it playing", launch::isPlaying (*clipAt (0, 0)->getLaunchHandle()));
+        edit->getTransport().stop (false, false);
+
+        // Stems of a merged cell cover the same columns, and hold it together
+        stemtools::Separation separation;
+        separation.lengthSeconds = 2 * bar / sampleRate;
+        separation.stems.push_back ({ "drums", song });
+        auto& master = *clipAt (0, 0);
+        const auto placed = stems::placeStems (master, separation);
+        check ("a stem of a merged cell is as wide", placed.size() == 1 && merge::getSpan (*placed.front()) == 2);
+        check ("a cell with stems keeps its length", merge::getPossibleSizes (master).size() == 1
+                                                         && merge::getMergeablePrevious (*clipAt (0, 2)) == nullptr);
     }
 }
 
@@ -466,6 +598,8 @@ int main()
             check ("nothing is left running", ! extractor.isBusy());
         }
     }
+
+    checkMerging (engine, audio, folder);
 
     folder.deleteRecursively();
     std::printf ("%d failure(s)\n", failures);

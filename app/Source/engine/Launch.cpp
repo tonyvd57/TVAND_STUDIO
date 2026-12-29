@@ -1,4 +1,5 @@
 #include "Launch.h"
+#include "CellMerge.h"
 #include "SliceChain.h"
 
 namespace launch
@@ -142,17 +143,14 @@ void launchScene (te::Scene& scene)
     {
         auto slots = track->getClipSlotList().getClipSlots();
         auto slot = slots[sceneIndex];
-        te::Clip* target = slot != nullptr ? slot->getClip() : nullptr;
+        te::Clip* target = slot != nullptr ? merge::getClipCovering (*slot) : nullptr;
 
         // A cell that a chain hands over to is started by the chain, not here
         const bool follower = playsOn && slot != nullptr && chain::isFollowerInScene (*slot);
 
         for (int i = 0; i < slots.size(); ++i)
         {
-            if (i == sceneIndex && ! follower)
-                continue;
-
-            if (auto other = slots[i]->getClip())
+            if (auto other = slots[i]->getClip(); other != nullptr && (other != target || follower))
                 if (auto lh = other->getLaunchHandle())
                     lh->stop (stopPositionFor (*other));
         }

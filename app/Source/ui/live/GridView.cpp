@@ -1,4 +1,5 @@
 #include "GridView.h"
+#include "engine/CellMerge.h"
 #include "engine/Launch.h"
 #include "ui/Theme.h"
 
@@ -197,22 +198,28 @@ bool GridView::isStructural (const juce::ValueTree& v)
         || v.hasType (te::IDs::CLIPSLOT) || v.hasType (te::IDs::SCENES);
 }
 
-void GridView::valueTreeChildAdded (juce::ValueTree&, juce::ValueTree& child)
+void GridView::valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child)
 {
     if (isStructural (child))
+        needsRebuild = true;
+
+    // A clip that comes or goes can change how many columns a merged cell covers
+    if (needsRebuild || parent.hasType (te::IDs::CLIPSLOT))
         triggerAsyncUpdate();
 }
 
-void GridView::valueTreeChildRemoved (juce::ValueTree&, juce::ValueTree& child, int)
+void GridView::valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int)
 {
-    if (isStructural (child))
-        triggerAsyncUpdate();
+    valueTreeChildAdded (parent, child);
 }
 
 void GridView::valueTreeChildOrderChanged (juce::ValueTree& parent, int, int)
 {
     if (parent.hasType (te::IDs::EDIT) || parent.hasType (te::IDs::SCENES))
+    {
+        needsRebuild = true;
         triggerAsyncUpdate();
+    }
 }
 
 void GridView::valueTreePropertyChanged (juce::ValueTree& v, const juce::Identifier& id)
@@ -220,15 +227,22 @@ void GridView::valueTreePropertyChanged (juce::ValueTree& v, const juce::Identif
     if ((v.hasType (te::IDs::TRACK) || v.hasType (te::IDs::SCENE))
          && (id == te::IDs::name || id == te::IDs::colour))
         repaint();
+
+    if (id == merge::spanId)
+        triggerAsyncUpdate();
 }
 
 void GridView::handleAsyncUpdate()
 {
-    rebuild();
+    if (std::exchange (needsRebuild, false))
+        rebuild();
+    else
+        layOutCells();
 }
 
 void GridView::rebuild()
 {
+    resizing = nullptr;
     trackHeaders.clear();
     sceneButtons.clear();
     cells.clear();
@@ -259,6 +273,12 @@ void GridView::rebuild()
             {
                 auto cell = cells.add (new CellComponent (*slot, stemExtractor, library, analyser));
                 cell->onChop = [this] (te::WaveAudioClip& clip) { if (onChopCell) onChopCell (clip); };
+                cell->onSpanPreview = [this, cell] (int span)
+                {
+                    resizing = span > 0 ? cell : nullptr;
+                    resizingTo = span;
+                    layOutCells();
+                };
                 addAndMakeVisible (cell);
             }
     }
@@ -294,13 +314,36 @@ void GridView::resized()
     addTrackButton.setBounds (juce::Rectangle<int> (0, top + numTracks * theme::cellHeight,
                                                     left, theme::cellHeight).reduced (8, 12));
 
+    layOutCells();
+}
+
+void GridView::layOutCells()
+{
     int i = 0;
 
     for (int row = 0; row < numTracks; ++row)
+    {
+        int covered = 0;    // columns that the last merged cell still covers
+
         for (int col = 0; col < numScenes; ++col)
-            if (auto cell = cells[i++])
-                cell->setBounds (left + col * theme::cellWidth, top + row * theme::cellHeight,
-                                 theme::cellWidth, theme::cellHeight);
+        {
+            auto cell = cells[i++];
+
+            if (cell == nullptr)
+                continue;
+
+            auto clip = cell->getSlot().getClip();
+            int span = clip != nullptr ? merge::getSpan (*clip) : 1;
+
+            if (cell == resizing)
+                span = resizingTo;
+
+            cell->setBounds (theme::trackHeaderWidth + col * theme::cellWidth, theme::columnHeaderHeight + row * theme::cellHeight,
+                             span * theme::cellWidth, theme::cellHeight);
+            cell->setVisible (covered <= 0);
+            covered = juce::jmax (covered, span) - 1;
+        }
+    }
 }
 
 void GridView::paint (juce::Graphics& g)
