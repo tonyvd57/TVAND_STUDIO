@@ -142,6 +142,7 @@ if(TVAND_BUILD_TESTS)
     juce_generate_juce_header(TVANDChainTest)
     target_sources(TVANDChainTest PRIVATE
         Tests/ChainTest.cpp
+        Tests/LoopSeamTest.cpp
         Source/engine/SongChopper.cpp
         Source/engine/SliceChain.cpp
         Source/engine/CellMerge.cpp

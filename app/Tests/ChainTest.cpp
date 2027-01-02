@@ -7,6 +7,7 @@
     Build with -DTVAND_BUILD_TESTS=ON and run TVANDChainTest <song.wav>.
     The song should have a clear hit on every downbeat (the drum pattern
     the beat detector test generates is ideal).
+    TVANDChainTest --seams [recording.wav ...] checks for clicks instead.
 */
 
 #include <JuceHeader.h>
@@ -17,6 +18,8 @@
 #include <cstdio>
 
 namespace te = tracktion;
+
+int checkLoopSeams (te::Engine&, te::HostedAudioDeviceInterface&, const juce::StringArray& recordings);   // LoopSeamTest.cpp
 
 namespace
 {
@@ -196,6 +199,9 @@ int main (int argc, char** argv)
     params.inputChannels = 0;
     audio.initialise (params);
     audio.prepareToPlay (sampleRate, blockSize);
+
+    if (juce::String (argv[1]) == "--seams")
+        return checkLoopSeams (engine, audio, juce::StringArray (argv + 2, argc - 2));
 
     auto editFile = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("chaintest.tvand");
     auto edit = te::createEmptyEdit (engine, editFile);

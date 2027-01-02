@@ -48,4 +48,8 @@ FetchContent_Declare(
 
 FetchContent_MakeAvailable(juce tracktion_engine)
 
+# One fix to the engine itself, see engine_patch/LoopSeam.h
+include(cmake/PatchTracktion.cmake)
+tvand_patch_tracktion("${tracktion_engine_SOURCE_DIR}")
+
 add_subdirectory(app)

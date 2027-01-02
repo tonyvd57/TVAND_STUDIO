@@ -276,6 +276,8 @@ app/Source/
   ui/live/LibrarySearch.* The search window
   ui/live/StemStatusBar.* Progress of the extraction or the analysis
   engine/SliceChain.*    Chained sections: play once, hand over to the next cell
+engine_patch/LoopSeam.h  Blends the end of a loop into its start; added to the engine by
+                         cmake/PatchTracktion.cmake when CMake configures
 app/Tests/               Console checks for the beat detector, the hand-over and the stems
 stems/                   The Python helper (stems.py, and deformer_stems.py for DeFormer)
                          and the locked lists of packages
